@@ -5,7 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "tsx src/server.ts",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "db:verify": "tsx src/verify.ts",
+    "db:probe": "tsx src/review-probe.ts",
+    "db:v3": "tsx src/verify-c.ts",
+    "db:check": "tsx src/verify.ts && tsx src/review-probe.ts && tsx src/verify-c.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.5",
