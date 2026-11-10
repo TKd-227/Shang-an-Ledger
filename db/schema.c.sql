@@ -149,6 +149,7 @@ FROM assets a;
 CREATE VIEW v_债务实况 AS
 SELECT d.id,
        d.类型,
+       d.名目,
        d.债权人,
        d.状态,
        d.义务总额,

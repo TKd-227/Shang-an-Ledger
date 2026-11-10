@@ -1,0 +1,12 @@
+{
+  "类型": "收入",
+  "金额": 1300,
+  "发出者": null,
+  "接收者": "asset",
+  "assets_id": 1,
+  "debts_id": null,
+  "counter_assets_id": null,
+  "occurred_on": "2026-11-09",
+  "对手方": "沐",
+  "备注": "临时进账"
+}

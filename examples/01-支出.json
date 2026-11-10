@@ -1,0 +1,12 @@
+{
+  "类型": "支出",
+  "金额": 20.5,
+  "发出者": "asset",
+  "接收者": null,
+  "assets_id": 3,
+  "debts_id": null,
+  "counter_assets_id": null,
+  "occurred_on": "2026-11-09",
+  "对手方": "饭店",
+  "备注": "午饭"
+}

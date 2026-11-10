@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>上岸账本</title>
+<style>
+  :root { --线: #e5e5e5; --灰: #6b7280; --红: #b91c1c; --绿: #15803d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; font: 15px/1.6 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; color: #111; max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 18px; margin: 8px 0 16px; }
+  h2 { font-size: 15px; margin: 24px 0 8px; color: var(--灰); font-weight: 500; }
+
+  /* 三个数字 */
+  .总览 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .卡 { border: 1px solid var(--线); border-radius: 10px; padding: 10px 12px; }
+  .标签 { display: block; font-size: 12px; color: var(--灰); }
+  .卡 b { font-size: 20px; font-variant-numeric: tabular-nums; }
+  .卡 small { font-size: 12px; color: var(--灰); margin-left: 2px; }
+
+  /* 表单 */
+  form { border: 1px solid var(--线); border-radius: 10px; padding: 12px; margin-top: 16px; }
+  label { display: block; margin-bottom: 10px; font-size: 13px; color: var(--灰); }
+  select, input { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; font-size: 15px;
+                  border: 1px solid var(--线); border-radius: 8px; background: #fff; color: #111; }
+  button { width: 100%; padding: 11px; font-size: 15px; border: 0; border-radius: 8px;
+           background: #111; color: #fff; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  .提示 { margin: 10px 0 0; font-size: 13px; min-height: 20px; }
+  .提示.错 { color: var(--红); }
+  .提示.好 { color: var(--绿); }
+
+  /* 流水 */
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--线); }
+  th { font-weight: 500; color: var(--灰); font-size: 12px; }
+  .数 { text-align: right; padding-right: 32px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .空 { color: var(--灰); font-size: 13px; }
+</style>
+</head>
+<body>
+
+<h1>上岸账本</h1>
+
+<section class="总览">
+  <div class="卡"><span class="标签">可动用</span><b id="可动用">—</b><small>元</small></div>
+  <div class="卡"><span class="标签">负债</span><b id="负债">—</b><small>元</small></div>
+  <div class="卡"><span class="标签">跑道</span><b id="跑道">—</b><small>月</small></div>
+</section>
+
+<form id="表单">
+  <label>类型
+    <select id="类型">
+      <option>支出</option><option>收入</option><option>还款</option>
+      <option>借入</option><option>转账</option><option>转换</option><option>期初</option>
+    </select>
+  </label>
+
+  <label>金额（元）
+    <input id="金额" type="number" step="0.01" min="0.01" placeholder="20.50" required>
+  </label>
+
+  <label id="行从">从
+    <select id="从"></select>
+  </label>
+
+  <label id="行到">到
+    <select id="到"></select>
+  </label>
+
+  <label>日期
+    <input id="日期" type="date" required>
+  </label>
+
+  <label>对手方（可选）
+    <input id="对手方" placeholder="饭店 / 房东 / 银行 / 沐">
+  </label>
+
+  <label>备注（可选）
+    <input id="备注" placeholder="午饭">
+  </label>
+
+  <button id="提交">记一笔</button>
+  <p class="提示" id="提示"></p>
+</form>
+
+<h2>最近流水</h2>
+<table>
+  <thead><tr><th>日期</th><th>类型</th><th class="数">金额</th><th>对手方 / 备注</th></tr></thead>
+  <tbody id="流水"><tr><td colspan="4" class="空">载入中…</td></tr></tbody>
+</table>
+
+<script>
+// ============ 唯一的换算收费站：分 → 元，输出只能当文本用 ============
+const 从分转元 = (分) => (分 / 100).toFixed(2)
+
+const 获取元素 = (id) => document.getElementById(id)
+const 类型 = 获取元素('类型'), 金额 = 获取元素('金额'), 从 = 获取元素('从'), 到 = 获取元素('到')
+const 日期 = 获取元素('日期'), 对手方 = 获取元素('对手方'), 备注 = 获取元素('备注')
+const 行从 = 获取元素('行从'), 行到 = 获取元素('行到'), 提示 = 获取元素('提示'), 提交 = 获取元素('提交')
+
+// 每种类型需要哪两端（null = 不显示这一端）
+const 规则 = {
+  支出: { 从: '资产', 到: null },
+  收入: { 从: null, 到: '资产' },
+  期初: { 从: null, 到: '资产' },
+  还款: { 从: '资产', 到: '债务' },
+  借入: { 从: '债务', 到: '资产' },
+  转账: { 从: '资产', 到: '资产' },
+  转换: { 从: '资产', 到: '资产' },
+}
+
+let 资产 = [], 债务 = []
+
+function 填选项() {
+  return {
+    资产: 资产.map((x) => `<option value="${x.id}">${x.名目}（${从分转元(x.余额_分)}）</option>`).join(''),
+    债务: 债务.map((x) => `<option value="${x.id}">${x.名目}（剩 ${x.剩余期数} 期）</option>`).join(''),
+  }
+}
+
+function 换类型() {
+  const r = 规则[类型.value]
+  const 选项 = 填选项()
+  行从.style.display = r.从 ? '' : 'none'
+  行到.style.display = r.到 ? '' : 'none'
+  if (r.从) 从.innerHTML = 选项[r.从]
+  if (r.到) 到.innerHTML = 选项[r.到]
+}
+
+function 提示写(文字, 类) {
+  提示.textContent = 文字
+  提示.className = '提示 ' + (类 || '')
+}
+
+async function 刷新数字() {
+  const j = await (await fetch('/summary')).json()
+  获取元素('可动用').textContent = 从分转元(j.可动用_分)
+  获取元素('负债').textContent = 从分转元(j.负债合计_分)
+  获取元素('跑道').textContent = j.跑道月数 === null ? '—' : j.跑道月数
+}
+
+async function 刷新流水() {
+  const j = await (await fetch('/entries?limit=20')).json()
+  const 体 = 获取元素('流水')
+  if (!j.流水.length) {
+    体.innerHTML = '<tr><td colspan="4" class="空">还没有记录</td></tr>'
+    return
+  }
+  体.innerHTML = j.流水.map((r) => `
+    <tr>
+      <td>${r.occurred_on}</td>
+      <td>${r.类型}</td>
+      <td class="数">${从分转元(r.金额_分)}</td>
+      <td>${[r.对手方, r.备注].filter(Boolean).join(' · ')}</td>
+    </tr>`).join('')
+}
+
+async function 刷新全部() {
+  await Promise.all([刷新数字(), 刷新流水()])
+}
+
+function 组装载荷() {
+  const t = 类型.value
+  const r = 规则[t]
+  const p = {
+    类型: t,
+    金额: Number(金额.value),
+    occurred_on: 日期.value,
+    对手方: 对手方.value.trim() || null,
+    备注: 备注.value.trim() || null,
+    发出者: null, 接收者: null,
+    assets_id: null, debts_id: null, counter_assets_id: null,
+  }
+  if (r.从 === '资产') { p.发出者 = 'asset'; p.assets_id = Number(从.value) }
+  if (r.从 === '债务') { p.发出者 = 'debt'; p.debts_id = Number(从.value) }
+  if (r.到 === '资产') {
+    p.接收者 = 'asset'
+    // 两端都是资产时：assets_id 装出发端，counter_assets_id 装到达端
+    if (p.assets_id === null) p.assets_id = Number(到.value)
+    else p.counter_assets_id = Number(到.value)
+  }
+  if (r.到 === '债务') { p.接收者 = 'debt'; p.debts_id = Number(到.value) }
+  return p
+}
+
+获取元素('表单').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  提交.disabled = true
+  提示写('提交中…')
+  try {
+    const res = await fetch('/entries', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(组装载荷()),
+    })
+    const j = await res.json()
+    if (!res.ok || !j.ok) throw new Error(j.error || `HTTP ${res.status}`)
+    提示写('记好了', '好')
+    金额.value = ''
+    对手方.value = ''
+    备注.value = ''
+    await 初始化()          // 余额变了，选项里的数字也要刷新
+  } catch (err) {
+    提示写('没记上：' + err.message, '错')
+  } finally {
+    提交.disabled = false
+  }
+})
+
+类型.addEventListener('change', 换类型)
+
+async function 初始化() {
+  const [a, d] = await Promise.all([
+    fetch('/assets').then((r) => r.json()),
+    fetch('/debts').then((r) => r.json()),
+  ])
+  资产 = a.资产
+  债务 = d.债务.filter((x) => x.状态 === '在还')   // 只列在还的债
+  // 日期默认今天（本地时区，不能用 toISOString，那是 UTC）
+  const t = new Date()
+  日期.value = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
+  换类型()
+  await 刷新全部()
+}
+
+初始化().catch((e) => 提示写('载入失败：' + e.message, '错'))
+</script>
+</body>
+</html>
