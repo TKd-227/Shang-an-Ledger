@@ -1,218 +1,55 @@
 // server.ts —— 上岸账本 HTTP 层（接 schema.c）
 //
-// 分工：
-//   算账全交给 SQL 视图（v_净资产 / v_可动用 / v_跑道 / v_债务实况 / v_资产余额）
-//   这个文件只做三件事：接请求、验参数、把视图结果吐出去
+// 本文件是 HTTP 编排层，审核时重点看“请求如何进入业务、结果如何返回”：
+//   1. 读取 JSON、路径参数和查询参数；
+//   2. 调用 validation / entries / debts 模块完成解析和业务写入；
+//   3. 把成功结果或异常映射为 HTTP 响应；
+//   4. 简单查询直接读取 SQL 视图，不在 TypeScript 中重算余额。
+//
+// 模块分工：
+//   db.ts         数据库连接、schema/seed 初始化、NOW、元分换算；
+//   validation.ts 通用字段校验，不依赖 Hono；
+//   entries.ts    流水解析、流水事务、非现金估值联动；
+//   debts.ts      债务解析、债务写入、借入事务。
+//
+// 算账全交给 SQL 视图（v_净资产 / v_可动用 / v_跑道 / v_债务实况 / v_资产余额）。
 //
 // 金额约定：
-//   请求里人填「元」（20.5），响应里只给「分」（2050 整数）
-//   字段名带单位后缀，看名字就知道要不要除以 100 —— 别靠记
+//   请求里人填「元」（20.5），解析模块通过 toCents 转为「分」（2050）；
+//   数据库和业务模块使用分，响应中的显式金额字段以 _分 后缀标出单位。
+//   审核时重点检查：同一金额只能换算一次，不能漏转，也不能重复乘 100。
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { db, ensureSchema, seedIfEmpty, toCents, NOW } from './db.js'
+import { db, ensureSchema, seedIfEmpty, NOW } from './db.js'
+import { 记录流水, 解析流水 } from './entries.js'
+import { 执行借入, 解析债务字段, 写入债务 } from './debts.js'
+import {
+  取元,
+  取整数,
+  取文本,
+  取日期,
+  要求对象,
+  type 结果,
+} from './validation.js'
 
+// 模块加载时先保证表结构存在，再在空资产库中灌入演示数据。
+// 这两个动作发生在路由接收请求之前；初始化失败会阻止应用正常启动。
 ensureSchema()
 seedIfEmpty()
 
-// ------------------------------------------------------------------
-// 参数校验：不合格就 400，别让 SQLite 的约束错误直接变成 500
-// ------------------------------------------------------------------
-
-const 类型表 = ['期初', '收入', '支出', '借入', '借出', '冲正', '转换', '转账', '还款'] as const
-type 类型值 = (typeof 类型表)[number]
-
-type 新流水 = {
-  类型: 类型值
-  金额_分: number
-  覆盖期数: number
-  发出者: 'asset' | 'debt' | null
-  接收者: 'asset' | 'debt' | null
-  assets_id: number | null
-  debts_id: number | null
-  counter_assets_id: number | null
-  occurred_on: string
-  对手方: string | null
-  备注: string | null
-}
-
-/** 日期必须是真日期：2026-02-30 要拒绝，不能靠正则糊过去 */
-function 是真日期(s: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
-  const [y, m, d] = s.split('-').map(Number) as [number, number, number]
-  const dt = new Date(Date.UTC(y, m - 1, d))
-  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d
-}
-
-type 解析结果 = { ok: true; 值: 新流水 } | { ok: false; error: string }
-
-function 解析流水(raw: unknown): 解析结果 {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    return { ok: false, error: '请求体必须是 JSON 对象' }
-  }
-  const b = raw as Record<string, unknown>
-
-  // 类型
-  if (typeof b.类型 !== 'string' || !(类型表 as readonly string[]).includes(b.类型)) {
-    return { ok: false, error: `类型必须是：${类型表.join(' / ')}` }
-  }
-
-  // 金额：人填元，允许两位小数；NaN / Infinity 都要挡掉
-  if (typeof b.金额 !== 'number' || !Number.isFinite(b.金额) || b.金额 <= 0) {
-    return { ok: false, error: '金额必须是大于 0 的数字（单位：元），例如 20.5' }
-  }
-
-  // 发出者 / 接收者：只能是 asset / debt / null
-  const 端 = (v: unknown, 名: string): 'asset' | 'debt' | null | string => {
-    if (v === null || v === undefined) return null
-    if (v === 'asset' || v === 'debt') return v
-    return `${名} 只能是 "asset" / "debt" / null`
-  }
-  const 发出 = 端(b.发出者, '发出者')
-  if (typeof 发出 === 'string' && 发出 !== 'asset' && 发出 !== 'debt') return { ok: false, error: 发出 }
-  const 接收 = 端(b.接收者, '接收者')
-  if (typeof 接收 === 'string' && 接收 !== 'asset' && 接收 !== 'debt') return { ok: false, error: 接收 }
-  if (发出 === null && 接收 === null) {
-    return { ok: false, error: '发出者和接收者至少要填一个（钱从哪来、到哪去）' }
-  }
-
-  // 日期
-  if (typeof b.occurred_on !== 'string' || !是真日期(b.occurred_on)) {
-    return { ok: false, error: 'occurred_on 必须是真实日期，格式 2026-11-06' }
-  }
-
-  const idOrNull = (v: unknown): number | null | string => {
-    if (v === null || v === undefined) return null
-    if (typeof v === 'number' && Number.isInteger(v) && v > 0) return v
-    return 'id 必须是正整数或 null'
-  }
-  const 资产id = idOrNull(b.assets_id)
-  if (typeof 资产id === 'string') return { ok: false, error: `assets_id：${资产id}` }
-  const 债务id = idOrNull(b.debts_id)
-  if (typeof 债务id === 'string') return { ok: false, error: `debts_id：${债务id}` }
-  const 对端id = idOrNull(b.counter_assets_id)
-  if (typeof 对端id === 'string') return { ok: false, error: `counter_assets_id：${对端id}` }
-
-  // 覆盖期数：一笔还款抵几期。平时不传 = 1；提前结清填实际期数
-  const 期数 = b.覆盖期数 === undefined || b.覆盖期数 === null ? 1 : b.覆盖期数
-  if (typeof 期数 !== 'number' || !Number.isInteger(期数) || 期数 < 1) {
-    return { ok: false, error: '覆盖期数 必须是大于等于 1 的整数（不传默认 1）' }
-  }
-
-  return {
-    ok: true,
-    值: {
-      类型: b.类型 as 类型值,
-      金额_分: toCents(b.金额),
-      覆盖期数: 期数,
-      发出者: 发出,
-      接收者: 接收,
-      assets_id: 资产id,
-      debts_id: 债务id,
-      counter_assets_id: 对端id,
-      occurred_on: b.occurred_on,
-      对手方: typeof b.对手方 === 'string' ? b.对手方 : null,
-      备注: typeof b.备注 === 'string' ? b.备注 : null,
-    },
-  }
-}
-
-// ------------------------------------------------------------------
-// 字段解析小工具：把「请求体里的 unknown」变成带类型的值
-// 统一风格：返回 { ok, v } 或 { ok, error }，调用方拼成 400
-// ------------------------------------------------------------------
-type 结果<T> = { ok: true; v: T } | { ok: false; error: string }
-
-function 要求对象(raw: unknown): 结果<Record<string, unknown>> {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    return { ok: false, error: '请求体必须是 JSON 对象' }
-  }
-  return { ok: true, v: raw as Record<string, unknown> }
-}
-
-/** 元 → 分。人填 20.5，库里存 2050 */
-function 取元(v: unknown, 名: string, 必填: boolean): 结果<number | null> {
-  if (v === null || v === undefined) {
-    return 必填 ? { ok: false, error: `${名} 必填（单位：元）` } : { ok: true, v: null }
-  }
-  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) {
-    return { ok: false, error: `${名} 必须是 ≥ 0 的数字（单位：元）` }
-  }
-  return { ok: true, v: toCents(v) }
-}
-
-function 取整数(v: unknown, 名: string, 必填: boolean, 最小: number, 最大: number): 结果<number | null> {
-  if (v === null || v === undefined) {
-    return 必填 ? { ok: false, error: `${名} 必填` } : { ok: true, v: null }
-  }
-  if (typeof v !== 'number' || !Number.isInteger(v) || v < 最小 || v > 最大) {
-    return { ok: false, error: `${名} 必须是 ${最小}~${最大} 的整数` }
-  }
-  return { ok: true, v }
-}
-
-function 取文本(v: unknown, 名: string, 必填: boolean): 结果<string | null> {
-  if (v === null || v === undefined || v === '') {
-    return 必填 ? { ok: false, error: `${名} 必填` } : { ok: true, v: null }
-  }
-  if (typeof v !== 'string') return { ok: false, error: `${名} 必须是字符串` }
-  return { ok: true, v }
-}
-
-function 取日期(v: unknown, 名: string, 必填: boolean): 结果<string | null> {
-  if (v === null || v === undefined || v === '') {
-    return 必填 ? { ok: false, error: `${名} 必填，格式 2026-11-10` } : { ok: true, v: null }
-  }
-  if (typeof v !== 'string' || !是真日期(v)) {
-    return { ok: false, error: `${名} 必须是真实日期，格式 2026-11-10` }
-  }
-  return { ok: true, v }
-}
-
-/** 把数据库约束错误变成 400，而不是 500 */
+/**
+ * 把写入阶段抛出的异常组装成 400 JSON Response。
+ *
+ * 供资产、债务和借入路由的 catch 使用，避免每个路由重复拼装响应。
+ * 返回的是原生 Response，因此路由可以直接 return，不需要 Hono Context。
+ * 审核时应继续核对异常来源和状态码归属；本函数本身不区分具体 SQLite 错误码。
+ */
 function 数据库拒绝(e: unknown): Response {
   const msg = e instanceof Error ? e.message : '写入失败'
   return Response.json({ ok: false, error: `数据库拒绝：${msg}` }, { status: 400 })
-}
-
-/**
- * 流水触及的非现金资产，估值要跟着动。
- *
- * 为什么必须自动：买入 1000 的基金，"它现在值 1000"这件事系统是知道的
- * （金额就在流水上）。让人手动补，就是把已知的事当未知。
- * 市价涨跌才是系统不知道的——那才需要手动 PATCH。
- *
- * 正负号与 v_资产余额 完全对称：
- *   assets_id     ：发出者='asset' → 减，否则加
- *   counter_assets：反过来
- */
-function 同步非现金估值(
-  assets_id: number | null,
-  counter_assets_id: number | null,
-  发出者: 'asset' | 'debt' | null,
-  金额: number,
-  日期: string,
-): void {
-  const 取种类 = db.prepare('SELECT 种类 FROM assets WHERE id = ?')
-  const 是现金 = (id: number): boolean => {
-    const r = 取种类.get(id) as { 种类: string } | undefined
-    if (!r) return true // 不存在就交给外键去报错
-    return r.种类 === '现金' || r.种类 === '预算账户'
-  }
-  const 调 = db.prepare(
-    `UPDATE assets
-        SET 当前估值 = COALESCE(当前估值, 0) + ?, 估值日 = ?, updated_at = ${NOW}
-      WHERE id = ?`,
-  )
-
-  if (assets_id !== null && !是现金(assets_id)) {
-    调.run(发出者 === 'asset' ? -金额 : 金额, 日期, assets_id)
-  }
-  if (counter_assets_id !== null && !是现金(counter_assets_id)) {
-    调.run(发出者 === 'asset' ? 金额 : -金额, 日期, counter_assets_id)
-  }
 }
 
 // ------------------------------------------------------------------
@@ -220,13 +57,21 @@ function 同步非现金估值(
 // ------------------------------------------------------------------
 const app = new Hono()
 
-// 首页：直接读 public/index.html
-// 每次请求重新读 → 改完 HTML 刷新浏览器就生效，不用重启服务
+/**
+ * GET / —— 返回单页前端。
+ * 每次请求都从 process.cwd()/public/index.html 重新读取，修改 HTML 后无需重启服务。
+ * 此路由不接触数据库；文件路径由服务端固定拼接，不接受用户提供的文件名。
+ */
 app.get('/', (c) => c.html(readFileSync(join(process.cwd(), 'public', 'index.html'), 'utf8')))
 
+/** GET /ping —— 无数据库依赖的存活检查，时间使用标准 ISO8601 UTC 字符串。 */
 app.get('/ping', (c) => c.json({ ok: true, msg: '上岸账本活着', time: new Date().toISOString() }))
 
-// 总览：四个数讲完处境
+/**
+ * GET /summary —— 返回总览数据。
+ * 资产/负债/净资产来自 v_净资产，可动用现金/预算/跑道来自 v_跑道。
+ * 本路由只取视图字段并改名，不另行求和；除跑道月数外，金额响应均使用分。
+ */
 app.get('/summary', (c) => {
   const 净 = db.prepare('SELECT * FROM v_净资产').get() as Record<string, number>
   const 流 = db.prepare('SELECT * FROM v_跑道').get() as Record<string, number | null>
@@ -241,7 +86,11 @@ app.get('/summary', (c) => {
   })
 })
 
-// 资产余额
+/**
+ * GET /assets —— 按 ID 顺序列出资产余额。
+ * 余额直接来自 v_资产余额：现金类由流水汇总，非现金类读取当前估值。
+ * 响应只做字段映射，将视图的“余额”明确改名为“余额_分”。
+ */
 app.get('/assets', (c) => {
   const rows = db
     .prepare('SELECT id, 名目, 种类, 余额 FROM v_资产余额 ORDER BY id')
@@ -257,10 +106,22 @@ app.get('/assets', (c) => {
   })
 })
 
-// 新建资产
-//   现金/预算账户：余额靠流水算，建它时可以顺手记一笔「期初」流水
-//   实物/理财等  ：靠 当前估值，不记流水
-//   建资产和记期初必须同一个事务，否则会出现「账户建好了、期初没记上」
+/**
+ * POST /assets —— 新建资产，可选地同时建立现金类期初流水。
+ *
+ * 请求字段分为三组：
+ * - 身份与分类：种类、名目；
+ * - 价值与日期：取得成本、取得日期、当前估值、估值日；
+ * - 现金类期初及辅助信息：期初金额、期初日期、用途、状态、备注。
+ *
+ * 金额字段都通过取元从元转分；种类除了文本校验，还必须属于种类表白名单。
+ * 现金/预算账户的余额靠流水算，因此允许同时记一笔“期初”；
+ * 实物/理财等余额靠当前估值，不接受期初金额。
+ * 提供期初金额时必须同时提供期初日期。
+ *
+ * 事务边界：INSERT assets 与可选的 INSERT entries 必须一起成功或一起回滚。
+ * 事务只返回新资产 ID；提交后重新读取完整资产行用于响应。
+ */
 app.post('/assets', async (c) => {
   let raw: unknown
   try {
@@ -349,9 +210,17 @@ app.post('/assets', async (c) => {
   }
 })
 
-// 改资产（只改传了的字段）
-//   不能改：id（身份）、created_at（审计）、种类（改了余额口径会变）
-//   改估值只影响「资产合计」，不产生流水——房子涨价本来就没有现金流
+/**
+ * PATCH /assets/:id —— 部分更新资产，未提供的字段保留旧值。
+ *
+ * 处理顺序：校验路径 ID → 解析 JSON 对象 → 拒绝修改种类 → 读取旧行。
+ * 旧行不存在返回 404；存在时逐字段执行“传了就解析，没传就沿用旧值”。
+ * 显式传 null 与完全不传不同：前者进入字段解析器，可能表示清空可选字段。
+ *
+ * 不能通过本路由修改 id、created_at 和种类；种类会改变余额口径，必须另建资产。
+ * 改估值只改变资产表，不产生流水，因为市价变化本身不是现金流。
+ * 最终 UPDATE 同时更新 updated_at，并把 updated_by 标为 manual。
+ */
 app.patch('/assets/:id', async (c) => {
   const id = Number(c.req.param('id'))
   if (!Number.isInteger(id) || id <= 0) {
@@ -380,8 +249,9 @@ app.patch('/assets/:id', async (c) => {
     | undefined
   if (!旧) return c.json({ ok: false, error: `没有 id=${id} 的资产` }, 404)
 
+  // 使用 hasOwnProperty 判断字段是否出现，不能用 truthiness，否则 0、''、null 会被误判为未传。
   const 传了 = (键: string) => Object.prototype.hasOwnProperty.call(b, 键)
-  /** 传了就用新值，没传就保留旧值 */
+  /** 泛型 T 保证解析器结果与旧值类型一致；任何解析失败都直接交回 400 分支。 */
   const 取或旧 = <T>(键: string, 解析: () => 结果<T>, 旧值: T): 结果<T> =>
     传了(键) ? 解析() : { ok: true, v: 旧值 }
 
@@ -426,7 +296,11 @@ app.patch('/assets/:id', async (c) => {
   }
 })
 
-// 债务台账
+/**
+ * GET /debts —— 从 v_债务实况读取债务台账。
+ * 剩余期数、剩余义务和月供由视图结合 debts 与还款流水计算。
+ * 本路由不自行乘除期数；剩余义务和月供在响应中明确使用 _分 后缀。
+ */
 app.get('/debts', (c) => {
   const rows = db
     .prepare(
@@ -449,128 +323,12 @@ app.get('/debts', (c) => {
   })
 })
 
-// 债务字段解析：POST /debts 和 POST /borrow 共用一份规则
-// （两个接口都建债务，校验绝不能写两套）
-type 债务字段 = {
-  类型: string
-  名目: string
-  本金: number | null
-  义务总额: number
-  每期还款额: number | null
-  分期总笔数: number | null
-  建账前已还期数: number
-  首期应还日: string | null
-  每月还款日: number | null
-  年化利率: number
-  计息方式: string
-  债权人: string | null
-  状态: string
-  关联资产: number | null
-  备注: string | null
-}
-
-function 解析债务字段(b: Record<string, unknown>): 结果<债务字段> {
-  const 类型 = 取文本(b.类型, '类型', false)
-  if (!类型.ok) return 类型
-  const 类型值 = 类型.v ?? '分期'
-  if (类型值 !== '分期' && 类型值 !== '到期') {
-    return { ok: false, error: '类型 只能是 分期 或 到期' }
-  }
-
-  const 名目 = 取文本(b.名目, '名目', true)
-  if (!名目.ok) return 名目
-  const 义务总额 = 取元(b.义务总额, '义务总额', true)
-  if (!义务总额.ok) return 义务总额
-  if ((义务总额.v as number) <= 0) {
-    return { ok: false, error: '义务总额 必须大于 0' }
-  }
-  const 本金 = 取元(b.本金, '本金', false)
-  if (!本金.ok) return 本金
-  const 每期还款额 = 取元(b.每期还款额, '每期还款额', false)
-  if (!每期还款额.ok) return 每期还款额
-  const 分期总笔数 = 取整数(b.分期总笔数, '分期总笔数', false, 1, 600)
-  if (!分期总笔数.ok) return 分期总笔数
-  const 建账前已还期数 = 取整数(b.建账前已还期数, '建账前已还期数', false, 0, 600)
-  if (!建账前已还期数.ok) return 建账前已还期数
-  const 首期应还日 = 取日期(b.首期应还日, '首期应还日', false)
-  if (!首期应还日.ok) return 首期应还日
-  const 每月还款日 = 取整数(b.每月还款日, '每月还款日', false, 1, 31)
-  if (!每月还款日.ok) return 每月还款日
-  const 年化利率 = 取整数(b.年化利率, '年化利率', false, 0, 10000)
-  if (!年化利率.ok) return 年化利率
-  const 计息方式 = 取文本(b.计息方式, '计息方式', false)
-  if (!计息方式.ok) return 计息方式
-  const 债权人 = 取文本(b.债权人, '债权人', false)
-  if (!债权人.ok) return 债权人
-  const 状态 = 取文本(b.状态, '状态', false)
-  if (!状态.ok) return 状态
-  const 关联资产 = 取整数(b.关联资产, '关联资产', false, 1, Number.MAX_SAFE_INTEGER)
-  if (!关联资产.ok) return 关联资产
-  const 备注 = 取文本(b.备注, '备注', false)
-  if (!备注.ok) return 备注
-
-  // 分期类必须交代期数和月供，否则视图算不出剩余
-  if (类型值 === '分期') {
-    if (每期还款额.v === null || (每期还款额.v as number) <= 0) {
-      return { ok: false, error: '分期类必须给 每期还款额（> 0，单位：元）' }
-    }
-    if (分期总笔数.v === null) {
-      return { ok: false, error: '分期类必须给 分期总笔数' }
-    }
-  }
-
-  return {
-    ok: true,
-    v: {
-      类型: 类型值,
-      名目: 名目.v as string,
-      本金: 本金.v,
-      义务总额: 义务总额.v as number,
-      每期还款额: 每期还款额.v,
-      分期总笔数: 分期总笔数.v,
-      建账前已还期数: (建账前已还期数.v ?? 0) as number,
-      首期应还日: 首期应还日.v,
-      每月还款日: 每月还款日.v,
-      年化利率: (年化利率.v ?? 0) as number,
-      计息方式: 计息方式.v ?? 'flat',
-      债权人: 债权人.v,
-      状态: 状态.v ?? '在还',
-      关联资产: 关联资产.v,
-      备注: 备注.v,
-    },
-  }
-}
-
-const 建债务SQL = `INSERT INTO debts
-  (类型, 名目, 本金, 义务总额, 每期还款额, 分期总笔数, 建账前已还期数,
-   首期应还日, 每月还款日, 年化利率, 计息方式, 债权人, 状态, 关联资产, 备注,
-   created_at, updated_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NOW}, ${NOW})`
-
-function 写入债务(v: 债务字段): number {
-  const info = db
-    .prepare(建债务SQL)
-    .run(
-      v.类型,
-      v.名目,
-      v.本金,
-      v.义务总额,
-      v.每期还款额 ?? 0,
-      v.分期总笔数 ?? 0,
-      v.建账前已还期数,
-      v.首期应还日,
-      v.每月还款日,
-      v.年化利率,
-      v.计息方式,
-      v.债权人,
-      v.状态,
-      v.关联资产,
-      v.备注,
-    )
-  return Number(info.lastInsertRowid)
-}
-
-// 新建一笔债务（补录用，不产生流水）
+/**
+ * POST /debts —— 单独补录一笔债务，不产生资产到账流水。
+ * 字段解析及默认值统一交给 debts.ts，避免与 /borrow 的规则分叉。
+ * 写入债务只有一条 INSERT；成功后按返回 ID 重新读取完整债务行。
+ * 如果需要“借款同时到账”，应使用 /borrow，而不是调用本接口。
+ */
 app.post('/debts', async (c) => {
   let raw: unknown
   try {
@@ -592,8 +350,19 @@ app.post('/debts', async (c) => {
   }
 })
 
-// 借入：建债务 + 记一笔到账流水
-// 两张表必须原子——否则会出现「有债务、没钱进来」的账
+/**
+ * POST /borrow —— 新建债务并记录一笔到账流水。
+ *
+ * 请求由两部分组成：
+ * - 债务字段：与 POST /debts 共用解析债务字段；
+ * - 到账信息：金额（元）、assets_id、occurred_on。
+ *
+ * 到账金额经取元转换为分且必须大于 0；资产 ID 必须是正整数，日期必须真实。
+ * 本金缺省为实际到账金额；如果请求显式提供本金，则尊重请求值。
+ *
+ * 执行借入在 debts.ts 内用一个事务完成两次写入，本路由不把事务拆散。
+ * 成功后返回新债务行，并用 到账_分 单独回显本次实际到账金额。
+ */
 app.post('/borrow', async (c) => {
   let raw: unknown
   try {
@@ -622,24 +391,7 @@ app.post('/borrow', async (c) => {
   const 债务 = { ...字段.v, 本金: 字段.v.本金 ?? (到账.v as number) }
 
   try {
-    const 借入 = db.transaction(() => {
-      const 债务id = 写入债务(债务)
-      db.prepare(
-        `INSERT INTO entries
-           (类型, 金额, 覆盖期数, 发出者, 接收者, 对手方, 备注, occurred_on,
-            updated_at, assets_id, debts_id)
-         VALUES ('借入', ?, 1, NULL, 'asset', ?, ?, ?, ${NOW}, ?, ?)`,
-      ).run(
-        到账.v,
-        债务.债权人,
-        债务.备注,
-        日期.v,
-        资产id.v,
-        债务id,
-      )
-      return 债务id
-    })
-    const 债务id = 借入()
+    const 债务id = 执行借入(债务, 到账.v as number, 资产id.v as number, 日期.v as string)
     const saved = db.prepare('SELECT * FROM debts WHERE id = ?').get(债务id)
     return c.json({ ok: true, saved, 到账_分: 到账.v })
   } catch (e) {
@@ -685,36 +437,7 @@ app.post('/entries', async (c) => {
 
   const v = parsed.值
   try {
-    // 插流水 + 同步估值必须原子：一个改了一个没改，账就散了。
-    // 「期初」不同步——它是资产自己的起点，估值在建资产时就定了。
-    const 写入 = db.transaction(() => {
-      const info = db
-        .prepare(
-          `INSERT INTO entries
-             (类型, 金额, 覆盖期数, 发出者, 接收者, 对手方, 备注, occurred_on,
-              updated_at, assets_id, debts_id, counter_assets_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${NOW}, ?, ?, ?)`,
-        )
-        .run(
-          v.类型,
-          v.金额_分,
-          v.覆盖期数,
-          v.发出者,
-          v.接收者,
-          v.对手方,
-          v.备注,
-          v.occurred_on,
-          v.assets_id,
-          v.debts_id,
-          v.counter_assets_id,
-        )
-      const 新id = Number(info.lastInsertRowid)
-      if (v.类型 !== '期初') {
-        同步非现金估值(v.assets_id, v.counter_assets_id, v.发出者, v.金额_分, v.occurred_on)
-      }
-      return 新id
-    })
-    const id = 写入()
+    const id = 记录流水(v)
     const saved = db.prepare('SELECT * FROM entries WHERE id = ?').get(id) as Record<string, unknown>
     return c.json({ ok: true, saved })
   } catch (e) {
