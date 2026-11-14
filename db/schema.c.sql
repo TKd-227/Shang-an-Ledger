@@ -60,10 +60,10 @@ CREATE TABLE debts (
     义务总额      INTEGER NOT NULL DEFAULT 0,
     每期还款额    INTEGER NOT NULL DEFAULT 0,
     分期总笔数    INTEGER NOT NULL DEFAULT 0,
-    -- 已还期数：建账时填一次，之后**不再改**。
+    -- 建账前已还期数：建账时填一次，之后**不再改**。
     -- 系统内新还的期数记在收支表（类型='还款'），由视图相加。
     -- 谁要是在还款时把这个数 +1，剩余期数会被减两次。
-    已还期数  INTEGER NOT NULL DEFAULT 0,
+    建账前已还期数  INTEGER NOT NULL DEFAULT 0,
     -- 分期=首期应还日；到期=到期日
     首期应还日    TEXT    CHECK (首期应还日 IS NULL
                   OR (date(首期应还日) IS NOT NULL AND date(首期应还日) = 首期应还日)),
@@ -95,6 +95,7 @@ CREATE TABLE entries (
     类型              TEXT    NOT NULL CHECK (类型 IN
                       ('期初', '收入', '支出', '借入', '借出', '冲正', '转换', '转账', '还款')),
     金额              INTEGER NOT NULL CHECK (金额 > 0),
+    覆盖期数          INTEGER NOT NULL DEFAULT 1 CHECK (覆盖期数 >= 1),  -- 一笔还款抵几期（提前结清填 N，平时留 1）
     发出者            TEXT    CHECK (发出者 IN ('asset', 'debt')),
     接收者            TEXT    CHECK (接收者 IN ('asset', 'debt')),
     对手方            TEXT,
@@ -155,23 +156,25 @@ SELECT d.id,
        d.义务总额,
        d.每期还款额,
        d.分期总笔数,
-       d.已还期数,
+       d.建账前已还期数,
        COALESCE(p.还款笔数, 0) AS 还款笔数,
+       COALESCE(p.累计覆盖期数, 0) AS 累计覆盖期数,
        COALESCE(p.还款金额, 0) AS 已还金额,
        CASE WHEN d.类型 = '分期'
-            THEN MAX(d.分期总笔数 - d.已还期数 - COALESCE(p.还款笔数, 0), 0)
+            THEN MAX(d.分期总笔数 - d.建账前已还期数 - COALESCE(p.累计覆盖期数, 0), 0)
             ELSE 0 END AS 剩余期数,
        MAX(d.义务总额
-           - d.已还期数 * d.每期还款额
+           - d.建账前已还期数 * d.每期还款额
            - COALESCE(p.还款金额, 0), 0) AS 剩余义务,
        CASE WHEN d.状态 = '在还' AND d.类型 = '分期'
-             AND d.分期总笔数 - d.已还期数 - COALESCE(p.还款笔数, 0) > 0
+             AND d.分期总笔数 - d.建账前已还期数 - COALESCE(p.累计覆盖期数, 0) > 0
             THEN d.每期还款额 ELSE 0 END AS 月供
 FROM debts d
 LEFT JOIN (
     SELECT debts_id,
-           COUNT(*)   AS 还款笔数,
-           SUM(金额)  AS 还款金额
+           COUNT(*)            AS 还款笔数,
+           SUM(覆盖期数)        AS 累计覆盖期数,
+           SUM(金额)           AS 还款金额
     FROM entries
     WHERE 类型 = '还款' AND debts_id IS NOT NULL
     GROUP BY debts_id

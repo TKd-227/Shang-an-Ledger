@@ -8,7 +8,8 @@ import Database from 'better-sqlite3'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-export const db = new Database('ledger.db')
+// 库文件路径可以用环境变量覆盖：测试时指向独立的库，绝不碰你的真账
+export const db = new Database(process.env.LEDGER_DB ?? 'ledger.db')
 
 // SQLite 的外键检查是每个连接各自的开关，必须手动打开
 db.pragma('foreign_keys = ON')

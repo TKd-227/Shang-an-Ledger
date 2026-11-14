@@ -118,6 +118,25 @@ const d1b = db.prepare('SELECT * FROM v_债务实况 WHERE id = 1').get() as Rec
 check('还款 682 后·剩余期数', d1b.剩余期数, 32, 0)
 
 // ============================================================
+// 四、提前结清：一笔还 8 期，剩余期数必须归 0
+// 这是「覆盖期数」这一列存在的唯一理由。
+// 只按还款笔数减的话，这里会剩 7 期（历史缺陷）。
+// ============================================================
+// 注意：这条 INSERT 必须显式带 覆盖期数=8。
+// 漏了它就取默认值 1 —— 静默丢掉"一笔抵多期"的信息，正好复现历史缺陷。
+const insCover = `INSERT INTO entries (类型, 金额, 覆盖期数, 发出者, 接收者, occurred_on, assets_id, debts_id)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+db.prepare(insCover).run('还款', 1732800, 8, 'asset', 'debt', '2026-11-30', 1, 2)
+const d2b = db.prepare('SELECT * FROM v_债务实况 WHERE id = 2').get() as Record<string, number>
+check('提前结清后·剩余期数', d2b.剩余期数, 0, 0)
+check('提前结清后·月供', d2b.月供, 0)
+check(
+  '提前结清后·负债合计',
+  (db.prepare("SELECT SUM(剩余义务) s FROM v_债务实况 WHERE 状态 = '在还'").get() as { s: number }).s,
+  2182400,
+)
+
+// ============================================================
 // 出报告
 // ============================================================
 const width = Math.max(...checks.map((c) => c.label.length)) + 2

@@ -9,7 +9,8 @@
     "db:verify": "tsx src/verify.ts",
     "db:probe": "tsx src/review-probe.ts",
     "db:v3": "tsx src/verify-c.ts",
-    "db:check": "tsx src/verify.ts && tsx src/review-probe.ts && tsx src/verify-c.ts"
+    "api:test": "tsx src/api-test.ts",
+    "db:check": "tsx src/verify.ts && tsx src/review-probe.ts && tsx src/verify-c.ts && tsx src/api-test.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.5",
