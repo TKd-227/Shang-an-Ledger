@@ -1,0 +1,1260 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>上岸账本</title>
+  <style>
+    /*
+     * 视觉预算刻意压到最低：一套字体、两级间距、一个主色。
+     * 页面只用浏览器原生控件，不依赖任何框架、组件库或构建步骤。
+     */
+    :root {
+      --space-1: 8px;
+      --space-2: 16px;
+      --accent: #175cd3;
+      --success: #36745a;
+      --danger: #b42318;
+      --text: #1d2939;
+      --muted: #667085;
+      --line: #d0d5dd;
+      --soft: #f5f7fa;
+      --white: #ffffff;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    body {
+      margin: 0;
+      color: var(--text);
+      background: var(--white);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      line-height: 1.55;
+    }
+
+    button, input, select, textarea { font: inherit; }
+    button, select, input, textarea { max-width: 100%; }
+    button { cursor: pointer; }
+    button:disabled { cursor: wait; opacity: .65; }
+
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: 3px solid rgba(23, 92, 211, .22);
+      outline-offset: 1px;
+    }
+
+    .page {
+      width: min(1120px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: var(--space-2) 0 40px;
+    }
+
+    .page-header {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-2);
+      flex-wrap: wrap;
+      padding: var(--space-1) 0 var(--space-2);
+      border-bottom: 1px solid var(--line);
+    }
+
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { margin-bottom: 0; font-size: 24px; }
+    h2 { margin-bottom: 0; font-size: 20px; }
+    h3 { margin-bottom: var(--space-1); font-size: 16px; }
+    .subtitle { margin: 0; color: var(--muted); }
+
+    .tabs {
+      display: flex;
+      gap: var(--space-1);
+      margin: var(--space-2) 0;
+      border-bottom: 1px solid var(--line);
+      overflow-x: auto;
+    }
+
+    .tab {
+      min-width: 72px;
+      padding: var(--space-1) var(--space-2);
+      color: var(--muted);
+      background: transparent;
+      border: 0;
+      border-bottom: 3px solid transparent;
+    }
+
+    .tab[aria-selected="true"] {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+      font-weight: 650;
+    }
+
+    /* 全局消息不会自动消失：失败必须可读，成功也有明确落点。 */
+    .message {
+      margin-bottom: var(--space-2);
+      padding: var(--space-1) var(--space-2);
+      border: 1px solid var(--line);
+      background: var(--soft);
+    }
+    .message.error { color: var(--danger); border-color: #fda29b; background: #fff5f4; }
+    .message.success { color: var(--success); border-color: #a6c8b7; background: #f2f8f5; }
+    .message.loading { color: var(--accent); }
+
+    .section-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+      margin-bottom: var(--space-2);
+    }
+
+    .section-heading p { margin: 4px 0 0; color: var(--muted); }
+    .panel { margin-bottom: var(--space-2); padding: var(--space-2); border: 1px solid var(--line); }
+    .panel-plain { padding-left: 0; padding-right: 0; border-left: 0; border-right: 0; }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+      gap: var(--space-1);
+      margin-bottom: var(--space-2);
+    }
+
+    .metric { padding: var(--space-2); border: 1px solid var(--line); background: var(--soft); }
+    .metric-label { display: block; color: var(--muted); font-size: 14px; }
+    .metric-value { display: block; margin-top: 4px; font-size: 22px; font-weight: 650; }
+    .money { font-family: Consolas, "SFMono-Regular", monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: var(--space-2);
+    }
+
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field-wide { grid-column: 1 / -1; }
+    .field label, .field-label { font-size: 14px; font-weight: 600; }
+    .field small, .hint { color: var(--muted); font-size: 13px; }
+    .required label::after { content: " *"; color: var(--danger); }
+
+    input, select, textarea {
+      width: 100%;
+      min-height: 38px;
+      padding: 6px var(--space-1);
+      color: var(--text);
+      background: var(--white);
+      border: 1px solid var(--line);
+      border-radius: 3px;
+    }
+    textarea { min-height: 70px; resize: vertical; }
+    input:disabled, select:disabled { color: var(--muted); background: var(--soft); }
+
+    .actions { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; margin-top: var(--space-2); }
+    .button {
+      min-height: 38px;
+      padding: 6px 14px;
+      color: var(--accent);
+      background: var(--white);
+      border: 1px solid var(--accent);
+      border-radius: 3px;
+    }
+    .button.primary { color: var(--white); background: var(--accent); }
+    .button.secondary { color: var(--text); border-color: var(--line); }
+    .button.small { min-height: 30px; padding: 3px var(--space-1); font-size: 13px; }
+
+    .filters {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: var(--space-1);
+      align-items: end;
+      margin-bottom: var(--space-2);
+      padding: var(--space-1);
+      background: var(--soft);
+    }
+    .filters label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: var(--space-1); border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { background: var(--soft); font-weight: 650; white-space: nowrap; }
+    tbody tr:last-child td { border-bottom: 0; }
+    .empty { padding: var(--space-2); color: var(--muted); text-align: center; }
+    .table-note { margin: var(--space-1) 0 0; color: var(--muted); font-size: 13px; }
+
+    .status { display: inline-block; padding: 1px 6px; border: 1px solid var(--line); font-size: 13px; }
+    .status.active { color: var(--accent); border-color: #84adff; }
+    .status.closed { color: var(--success); border-color: #a6c8b7; }
+
+    .activity-list { margin: 0; padding-left: 24px; }
+    .activity-list li { padding: var(--space-1) 0; border-bottom: 1px solid var(--line); }
+    .activity-list li:last-child { border-bottom: 0; }
+    .activity-meta { color: var(--muted); }
+
+    .inline-banner { margin-bottom: var(--space-2); padding: var(--space-1); background: var(--soft); border-left: 3px solid var(--accent); }
+    .borrow-fields { grid-column: 1 / -1; padding: var(--space-1); border-left: 3px solid var(--accent); background: var(--soft); }
+    .borrow-fields .form-grid { margin-top: var(--space-1); }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+    @media (max-width: 560px) {
+      .page { width: min(100% - 16px, 1120px); }
+      .section-heading { align-items: flex-start; }
+      .metric-value { font-size: 19px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="page-header">
+      <h1>上岸账本</h1>
+      <p class="subtitle">债务、资产和流水，走同一本账。</p>
+    </header>
+
+    <!-- 单页四区：按钮只切换 hidden，不引入路由，也不发起额外请求。 -->
+    <nav class="tabs" aria-label="账目功能区" role="tablist">
+      <button class="tab" id="tab-overview" role="tab" aria-selected="true" aria-controls="panel-overview" data-tab="overview">概览</button>
+      <button class="tab" id="tab-entries" role="tab" aria-selected="false" aria-controls="panel-entries" data-tab="entries" tabindex="-1">流水</button>
+      <button class="tab" id="tab-debts" role="tab" aria-selected="false" aria-controls="panel-debts" data-tab="debts" tabindex="-1">债务</button>
+      <button class="tab" id="tab-assets" role="tab" aria-selected="false" aria-controls="panel-assets" data-tab="assets" tabindex="-1">资产</button>
+    </nav>
+
+    <div id="global-message" class="message loading" role="status" aria-live="polite">正在读取账目…</div>
+
+    <main>
+      <!-- ============================================================
+           概览：所有总数直接展示 /summary 和 /debts 的后端字段。
+           唯一的前端汇总是“在还月供合计”，这是需求 §4.5 明确允许的。
+           ============================================================ -->
+      <section id="panel-overview" role="tabpanel" aria-labelledby="tab-overview" data-panel="overview">
+        <div class="section-heading">
+          <div>
+            <h2>现在是什么处境</h2>
+            <p>金额由后端 SQL 视图计算；这里只把“分”格式化成“元”。</p>
+          </div>
+          <button class="button secondary" type="button" data-refresh>刷新</button>
+        </div>
+
+        <div class="metrics" aria-label="财务概览">
+          <div class="metric"><span class="metric-label">净资产</span><strong class="metric-value money" id="summary-net">—</strong></div>
+          <div class="metric"><span class="metric-label">可动用</span><strong class="metric-value money" id="summary-liquid">—</strong></div>
+          <div class="metric"><span class="metric-label">资产合计</span><span class="metric-value money" id="summary-assets">—</span></div>
+          <div class="metric"><span class="metric-label">负债合计</span><span class="metric-value money" id="summary-debts">—</span></div>
+          <div class="metric"><span class="metric-label">本月预算</span><span class="metric-value money" id="summary-budget">—</span></div>
+          <div class="metric"><span class="metric-label">跑道</span><span class="metric-value" id="summary-runway">—</span></div>
+        </div>
+
+        <div class="metrics">
+          <div class="metric"><span class="metric-label">在还债务</span><strong class="metric-value" id="overview-active-count">—</strong></div>
+          <div class="metric"><span class="metric-label">在还月供合计</span><strong class="metric-value money" id="overview-monthly">—</strong></div>
+        </div>
+
+        <section class="panel panel-plain" aria-labelledby="overview-debt-title">
+          <h3 id="overview-debt-title">正在还的债</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>名目</th><th>剩余期数</th><th>剩余义务</th><th>月供</th><th>债权人</th></tr></thead>
+              <tbody id="overview-debt-rows"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel panel-plain" aria-labelledby="overview-recent-title">
+          <div class="section-heading">
+            <h3 id="overview-recent-title">最近发生了什么</h3>
+            <button class="button small secondary" type="button" data-go-tab="entries">查看全部流水</button>
+          </div>
+          <ul class="activity-list" id="overview-activity"></ul>
+        </section>
+      </section>
+
+      <!-- ============================================================
+           流水：一个记账表单 + 一个流水表格。
+           筛选只在浏览器内处理本次 GET 已返回的记录，因为后端只提供 limit 参数。
+           ============================================================ -->
+      <section id="panel-entries" role="tabpanel" aria-labelledby="tab-entries" data-panel="entries" hidden>
+        <div class="section-heading">
+          <div>
+            <h2>记一笔，翻旧账</h2>
+            <p>请求填“元”；后端落库和响应都用“分”。</p>
+          </div>
+          <button class="button secondary" type="button" data-refresh>刷新</button>
+        </div>
+
+        <form class="panel" id="entry-form">
+          <h3>记一笔</h3>
+          <div class="form-grid">
+            <div class="field required">
+              <label for="entry-type">类型</label>
+              <select id="entry-type" name="类型" required>
+                <option value="支出">支出</option>
+                <option value="收入">收入</option>
+                <option value="借入">借入（已有债务）</option>
+                <option value="借出">借出</option>
+                <option value="冲正">冲正</option>
+                <option value="转换">转换</option>
+                <option value="转账">转账</option>
+                <option value="还款">还款</option>
+                <!-- “期初”只能随新建资产产生，刻意不放进此下拉。 -->
+              </select>
+            </div>
+            <div class="field required">
+              <label for="entry-amount">金额（元）</label>
+              <!-- 故意用 text：abc 会发给后端并显示后端 error，而不是被 number 控件悄悄拦截。 -->
+              <input id="entry-amount" name="金额" type="text" inputmode="decimal" autocomplete="off" placeholder="例如 20.5" required>
+            </div>
+            <div class="field required">
+              <label for="entry-date">发生日期</label>
+              <input id="entry-date" name="occurred_on" type="date" required>
+            </div>
+            <div class="field">
+              <label for="entry-source">发出者</label>
+              <select id="entry-source" name="发出者">
+                <option value="">无</option><option value="asset">资产 asset</option><option value="debt">债务 debt</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="entry-target">接收者</label>
+              <select id="entry-target" name="接收者">
+                <option value="">无</option><option value="asset">资产 asset</option><option value="debt">债务 debt</option>
+              </select>
+            </div>
+            <div class="field required" id="entry-asset-field">
+              <label for="entry-asset">主资产</label>
+              <select id="entry-asset" name="assets_id" required></select>
+              <small>现金收支的主账户；余额来自后端。</small>
+            </div>
+            <div class="field" id="entry-debt-field">
+              <label for="entry-debt">关联债务</label>
+              <select id="entry-debt" name="debts_id"></select>
+            </div>
+            <div class="field" id="entry-counter-field" hidden>
+              <label for="entry-counter">对端资产</label>
+              <select id="entry-counter" name="counter_assets_id"></select>
+              <small>转账 / 转换时，主资产是发出端，对端资产是接收端。</small>
+            </div>
+            <div class="field" id="entry-periods-field" hidden>
+              <label for="entry-periods">覆盖期数</label>
+              <input id="entry-periods" name="覆盖期数" type="number" min="1" step="1" value="1">
+              <small>普通还款填 1；一笔抵多期或提前结清填实际期数。</small>
+            </div>
+            <div class="field">
+              <label for="entry-counterparty">对手方</label>
+              <input id="entry-counterparty" name="对手方" type="text" maxlength="100" placeholder="花钱对象 / 收入来源 / 借给谁">
+            </div>
+            <div class="field field-wide">
+              <label for="entry-note">备注</label>
+              <textarea id="entry-note" name="备注" maxlength="500" placeholder="可选"></textarea>
+            </div>
+          </div>
+          <p class="hint" id="entry-preset-note"></p>
+          <div class="actions">
+            <button class="button primary" type="submit">记一笔</button>
+            <button class="button secondary" type="button" id="entry-reset">清空重填</button>
+          </div>
+        </form>
+
+        <section class="panel panel-plain" aria-labelledby="entry-list-title">
+          <h3 id="entry-list-title">流水记录</h3>
+          <div class="filters" aria-label="筛选已加载的流水">
+            <label>类型
+              <select id="entry-filter-type"><option value="">全部类型</option></select>
+            </label>
+            <label>关键词
+              <input id="entry-filter-keyword" type="search" placeholder="名目、对手方或备注">
+            </label>
+            <label>开始日期
+              <input id="entry-filter-from" type="date">
+            </label>
+            <label>结束日期
+              <input id="entry-filter-to" type="date">
+            </label>
+            <label>加载条数
+              <select id="entry-limit"><option value="50">最近 50 条</option><option value="100">最近 100 条</option><option value="200">最近 200 条</option></select>
+            </label>
+            <button class="button secondary" type="button" id="entry-filter-reset">清除筛选</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>ID</th><th>发生日</th><th>类型</th><th>金额</th><th>主资产</th><th>关联债务</th><th>对手方</th><th>备注</th></tr></thead>
+              <tbody id="entry-rows"></tbody>
+            </table>
+          </div>
+          <p class="table-note" id="entry-count"></p>
+        </section>
+      </section>
+
+      <!-- ============================================================
+           债务：同一表单通过“登记方式”选择 /debts 或 /borrow。
+           /debts 只补录旧债；/borrow 额外收三个到账字段，由后端一个事务写两张表。
+           ============================================================ -->
+      <section id="panel-debts" role="tabpanel" aria-labelledby="tab-debts" data-panel="debts" hidden>
+        <div class="section-heading">
+          <div>
+            <h2>欠着谁，还要还多少</h2>
+            <p>剩余期数、剩余义务和月供均直接采用后端视图结果。</p>
+          </div>
+          <button class="button secondary" type="button" data-refresh>刷新</button>
+        </div>
+
+        <form class="panel" id="debt-form">
+          <h3>登记债务</h3>
+          <div class="form-grid">
+            <div class="field field-wide">
+              <label for="debt-mode">登记方式</label>
+              <select id="debt-mode">
+                <option value="record">补录旧债：不产生到账流水</option>
+                <option value="borrow">新债借入：建债 + 资产到账（一个事务）</option>
+              </select>
+              <small id="debt-mode-note">只增加债务台账，不会让任何资产余额增加。</small>
+            </div>
+            <div class="field required">
+              <label for="debt-name">名目</label>
+              <input id="debt-name" name="名目" type="text" maxlength="100" required placeholder="例如 某银行分期">
+            </div>
+            <div class="field">
+              <label for="debt-type">类型</label>
+              <select id="debt-type" name="类型"><option value="分期">分期</option><option value="到期">到期</option></select>
+            </div>
+            <div class="field required">
+              <label for="debt-total">义务总额（元）</label>
+              <input id="debt-total" name="义务总额" type="text" inputmode="decimal" required placeholder="含费用等总还款义务">
+            </div>
+            <div class="field">
+              <label for="debt-principal">本金（元，可选）</label>
+              <input id="debt-principal" name="本金" type="text" inputmode="decimal" placeholder="借入模式留空 = 实际到账">
+            </div>
+            <div class="field required debt-installment">
+              <label for="debt-payment">每期还款额（元）</label>
+              <input id="debt-payment" name="每期还款额" type="text" inputmode="decimal" required>
+            </div>
+            <div class="field required debt-installment">
+              <label for="debt-periods">分期总笔数</label>
+              <input id="debt-periods" name="分期总笔数" type="number" min="1" max="600" step="1" required>
+            </div>
+            <div class="field">
+              <label for="debt-paid-periods">建账前已还期数</label>
+              <input id="debt-paid-periods" name="建账前已还期数" type="number" min="0" max="600" step="1" value="0">
+            </div>
+            <div class="field">
+              <label for="debt-first-date">首期应还日</label>
+              <input id="debt-first-date" name="首期应还日" type="date">
+            </div>
+            <div class="field">
+              <label for="debt-due-day">每月还款日</label>
+              <input id="debt-due-day" name="每月还款日" type="number" min="1" max="31" step="1" placeholder="1～31">
+            </div>
+            <div class="field">
+              <label for="debt-rate">年化利率（基点整数）</label>
+              <input id="debt-rate" name="年化利率" type="number" min="0" max="10000" step="1" value="0">
+              <small>550 = 5.5%；不是 5.5，也不是 0.055。</small>
+            </div>
+            <div class="field">
+              <label for="debt-rate-kind">计息方式</label>
+              <select id="debt-rate-kind" name="计息方式"><option value="flat">flat（定额计息）</option><option value="revolving">revolving（循环计息）</option></select>
+            </div>
+            <div class="field">
+              <label for="debt-creditor">债权人</label>
+              <input id="debt-creditor" name="债权人" type="text" maxlength="100">
+            </div>
+            <div class="field">
+              <label for="debt-status">状态</label>
+              <select id="debt-status" name="状态"><option value="在还">在还</option><option value="已结清">已结清</option><option value="已核销">已核销</option></select>
+            </div>
+            <div class="field">
+              <label for="debt-asset">关联资产</label>
+              <select id="debt-asset" name="关联资产"></select>
+            </div>
+            <div class="field field-wide">
+              <label for="debt-note">备注</label>
+              <textarea id="debt-note" name="备注" maxlength="500"></textarea>
+            </div>
+
+            <div class="borrow-fields" id="borrow-fields" hidden>
+              <strong>到账信息</strong>
+              <div class="form-grid">
+                <div class="field">
+                  <label for="borrow-amount">到账金额（元）</label>
+                  <input id="borrow-amount" name="金额" type="text" inputmode="decimal" placeholder="实际到手金额">
+                </div>
+                <div class="field">
+                  <label for="borrow-asset">到账资产</label>
+                  <select id="borrow-asset" name="assets_id"></select>
+                </div>
+                <div class="field">
+                  <label for="borrow-date">到账日期</label>
+                  <input id="borrow-date" name="occurred_on" type="date">
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="actions">
+            <button class="button primary" type="submit" id="debt-submit">补录旧债</button>
+            <button class="button secondary" type="button" id="debt-reset">清空重填</button>
+            <button class="button secondary" type="button" data-go-repayment>去记一笔还款</button>
+          </div>
+        </form>
+
+        <section class="panel panel-plain" aria-labelledby="debt-list-title">
+          <h3 id="debt-list-title">债务台账</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>ID</th><th>名目</th><th>类型</th><th>状态</th><th>债权人</th><th>剩余期数</th><th>剩余义务</th><th>月供</th></tr></thead>
+              <tbody id="debt-rows"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <!-- ============================================================
+           资产：新建和 PATCH 编辑复用一个表单。
+           GET /assets 只返回 id/名目/种类/余额，因此编辑时只能可靠预填名目；
+           估值、日期、状态、备注留空即“不传、不修改”，不伪造预填值。
+           ============================================================ -->
+      <section id="panel-assets" role="tabpanel" aria-labelledby="tab-assets" data-panel="assets" hidden>
+        <div class="section-heading">
+          <div>
+            <h2>钱和物都在哪</h2>
+            <p>现金靠流水算余额；其他资产靠估值。种类建立后不可修改。</p>
+          </div>
+          <button class="button secondary" type="button" data-refresh>刷新</button>
+        </div>
+
+        <form class="panel" id="asset-form">
+          <h3 id="asset-form-title">登记资产</h3>
+          <div class="inline-banner" id="asset-edit-banner" hidden>
+            正在编辑 <strong id="asset-edit-name"></strong>；种类不可改，可选字段留空表示不修改。
+            <button class="button small secondary" type="button" id="asset-edit-cancel">取消编辑</button>
+          </div>
+          <input id="asset-edit-id" type="hidden">
+          <div class="form-grid">
+            <div class="field required">
+              <label for="asset-name">名目</label>
+              <input id="asset-name" name="名目" type="text" maxlength="100" required placeholder="例如 工资卡">
+            </div>
+            <div class="field required">
+              <label for="asset-kind">种类</label>
+              <select id="asset-kind" name="种类" required>
+                <option value="现金">现金</option><option value="预算账户">预算账户</option><option value="实物">实物</option>
+                <option value="理财">理财</option><option value="保险">保险</option><option value="债权">债权</option>
+              </select>
+              <small id="asset-kind-note">现金 / 预算账户的余额由流水计算。</small>
+            </div>
+
+            <div class="field asset-create-only">
+              <label for="asset-cost">取得成本（元，可选）</label>
+              <input id="asset-cost" name="取得成本" type="text" inputmode="decimal">
+              <small>实物必须同时提供取得成本与取得日期。</small>
+            </div>
+            <div class="field asset-create-only">
+              <label for="asset-acquired">取得日期</label>
+              <input id="asset-acquired" name="取得日期" type="date">
+            </div>
+            <div class="field asset-create-only">
+              <label for="asset-purpose">用途</label>
+              <select id="asset-purpose" name="用途"><option value="">未填写</option><option value="自用">自用</option><option value="外用">外用</option><option value="闲置">闲置</option><option value="不适用">不适用</option></select>
+            </div>
+
+            <div class="field asset-opening">
+              <label for="asset-opening-amount">期初金额（元）</label>
+              <input id="asset-opening-amount" name="期初金额" type="text" inputmode="decimal" placeholder="现金类可选">
+            </div>
+            <div class="field asset-opening">
+              <label for="asset-opening-date">期初日期</label>
+              <input id="asset-opening-date" name="期初日期" type="date">
+              <small>填写期初金额时必须同时填写日期。</small>
+            </div>
+
+            <div class="field asset-valuation">
+              <label for="asset-value">当前估值（元）</label>
+              <input id="asset-value" name="当前估值" type="text" inputmode="decimal">
+              <small class="asset-edit-hint" hidden>留空 = 不修改；改估值不会产生流水。</small>
+            </div>
+            <div class="field asset-valuation">
+              <label for="asset-value-date">估值日</label>
+              <input id="asset-value-date" name="估值日" type="date">
+            </div>
+            <div class="field">
+              <label for="asset-status">状态</label>
+              <select id="asset-status" name="状态"><option value="待确认">待确认</option><option value="在用">在用</option><option value="已处置">已处置</option></select>
+              <small>“处置”通过把状态改为“已处置”完成，不删除历史。</small>
+            </div>
+            <div class="field field-wide">
+              <label for="asset-note">备注</label>
+              <textarea id="asset-note" name="备注" maxlength="500"></textarea>
+              <small class="asset-edit-hint" hidden>留空 = 不修改原备注。</small>
+            </div>
+          </div>
+          <div class="actions">
+            <button class="button primary" type="submit" id="asset-submit">登记资产</button>
+            <button class="button secondary" type="button" id="asset-reset">清空重填</button>
+          </div>
+        </form>
+
+        <section class="panel panel-plain" aria-labelledby="asset-list-title">
+          <h3 id="asset-list-title">资产列表</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>ID</th><th>名目</th><th>种类</th><th>余额 / 当前估值</th><th>操作</th></tr></thead>
+              <tbody id="asset-rows"></tbody>
+            </table>
+          </div>
+          <p class="table-note">表格余额直接来自后端；编辑现金资产不会显示估值字段，因为它的余额只能由流水改变。</p>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    'use strict'
+
+    // ------------------------------------------------------------------
+    // 状态与 DOM：数据只有这一份，所有表格、下拉框从它渲染。
+    // 前端不保存第二套“算出来的余额”，避免与 SQL 视图分叉。
+    // ------------------------------------------------------------------
+    const state = {
+      summary: null,
+      assets: [],
+      debts: [],
+      entries: [],
+      editingAssetId: null,
+    }
+
+    const $ = (id) => document.getElementById(id)
+    const message = $('global-message')
+    const entryForm = $('entry-form')
+    const debtForm = $('debt-form')
+    const assetForm = $('asset-form')
+
+    const entryType = $('entry-type')
+    const entrySource = $('entry-source')
+    const entryTarget = $('entry-target')
+    const entryAsset = $('entry-asset')
+    const entryDebt = $('entry-debt')
+    const entryCounter = $('entry-counter')
+    const entryPeriods = $('entry-periods')
+
+    /** 后端“分”到这里只做一次除法；千分位和两位小数只影响显示，不回写请求。 */
+    function formatMoney(cents) {
+      const value = Number(cents)
+      if (cents === null || cents === undefined || !Number.isFinite(value)) return '—'
+      return new Intl.NumberFormat('zh-CN', {
+        style: 'currency', currency: 'CNY', minimumFractionDigits: 2, maximumFractionDigits: 2,
+      }).format(value / 100)
+    }
+
+    /** null 跑道通常意味着没有可用预算，不能显示成 NaN 或擅自算成 0。 */
+    function formatRunway(months) {
+      const value = Number(months)
+      if (months === null || months === undefined || !Number.isFinite(value)) return '未设预算'
+      return `${new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 }).format(value)} 个月`
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>'"]/g, (char) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;',
+      })[char])
+    }
+
+    function assetName(id) {
+      if (id === null || id === undefined) return '—'
+      const asset = state.assets.find((item) => item.id === Number(id))
+      return asset ? asset.名目 : `资产 #${id}`
+    }
+
+    function debtName(id) {
+      if (id === null || id === undefined) return '—'
+      const debt = state.debts.find((item) => item.id === Number(id))
+      return debt ? debt.名目 : `债务 #${id}`
+    }
+
+    function today() {
+      // 先补偿本地时区再取 YYYY-MM-DD，避免晚上 0 点附近落到昨天或明天。
+      const date = new Date()
+      date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
+      return date.toISOString().slice(0, 10)
+    }
+
+    function showMessage(kind, text) {
+      message.className = `message ${kind}`
+      message.textContent = text
+      message.setAttribute('role', kind === 'error' ? 'alert' : 'status')
+      message.hidden = false
+    }
+
+    function showOperationError(operation, error) {
+      // error.message 若来自后端，就是响应中的 error 原文；不翻译、不改写。
+      showMessage('error', `${operation}：${error instanceof Error ? error.message : String(error)}`)
+    }
+
+    /**
+     * 唯一 fetch 出口。
+     * - 同源相对路径，不处理 CORS；
+     * - HTTP 非 2xx 或 {ok:false} 都进入同一个错误分支；
+     * - 后端 error 原文放进 Error，由 showOperationError 显示。
+     */
+    async function api(path, options = {}) {
+      let response
+      try {
+        response = await fetch(path, {
+          ...options,
+          headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
+        })
+      } catch (error) {
+        throw new Error(`无法连接后端：${error instanceof Error ? error.message : String(error)}`)
+      }
+
+      let data
+      try {
+        data = await response.json()
+      } catch {
+        throw new Error(`HTTP ${response.status}：后端返回的不是 JSON`)
+      }
+      if (!response.ok || !data.ok) throw new Error(data.error || `HTTP ${response.status}：请求失败`)
+      return data
+    }
+
+    // ------------------------------------------------------------------
+    // 下拉选项：资产直接带实时余额，债务带剩余义务。
+    // 重绘前保留旧选择，记账刷新后不会把用户正在填写的内容冲掉。
+    // ------------------------------------------------------------------
+    function fillSelect(select, placeholder, items, label) {
+      const previous = select.value
+      select.replaceChildren(new Option(placeholder, ''))
+      for (const item of items) select.add(new Option(label(item), String(item.id)))
+      if (items.some((item) => String(item.id) === previous)) select.value = previous
+    }
+
+    function renderSelects() {
+      const assetLabel = (asset) => `${asset.名目}（${formatMoney(asset.余额_分)}）`
+      const debtLabel = (debt) => `${debt.名目}（剩余 ${formatMoney(debt.剩余义务_分)}）`
+      fillSelect(entryAsset, '请选择资产', state.assets, assetLabel)
+      fillSelect(entryCounter, '请选择对端资产', state.assets, assetLabel)
+      fillSelect($('debt-asset'), '不关联资产', state.assets, assetLabel)
+      fillSelect($('borrow-asset'), '请选择到账资产', state.assets, assetLabel)
+      fillSelect(entryDebt, '不关联债务', state.debts, debtLabel)
+    }
+
+    // ------------------------------------------------------------------
+    // 渲染：只操作 textContent 或先 escapeHtml，备注等用户输入不能变成 HTML。
+    // ------------------------------------------------------------------
+    function emptyRow(colspan, text) {
+      return `<tr><td class="empty" colspan="${colspan}">${escapeHtml(text)}</td></tr>`
+    }
+
+    function renderSummary() {
+      const summary = state.summary
+      $('summary-net').textContent = summary ? formatMoney(summary.净资产_分) : '—'
+      $('summary-liquid').textContent = summary ? formatMoney(summary.可动用_分) : '—'
+      $('summary-assets').textContent = summary ? formatMoney(summary.资产合计_分) : '—'
+      $('summary-debts').textContent = summary ? formatMoney(summary.负债合计_分) : '—'
+      $('summary-budget').textContent = summary ? formatMoney(summary.本月预算_分) : '—'
+      $('summary-runway').textContent = summary ? formatRunway(summary.跑道月数) : '—'
+
+      const activeDebts = state.debts.filter((debt) => debt.状态 === '在还')
+      $('overview-active-count').textContent = `${activeDebts.length} 笔`
+      // 这是全页唯一的前端金额汇总，且仅用于展示；其他汇总全部来自后端。
+      const monthlyCents = activeDebts.reduce((sum, debt) => sum + Number(debt.月供_分 || 0), 0)
+      $('overview-monthly').textContent = formatMoney(monthlyCents)
+
+      $('overview-debt-rows').innerHTML = activeDebts.length ? activeDebts.map((debt) => `
+        <tr>
+          <td>${escapeHtml(debt.名目)}</td>
+          <td>${escapeHtml(debt.剩余期数)}</td>
+          <td class="money">${formatMoney(debt.剩余义务_分)}</td>
+          <td class="money">${formatMoney(debt.月供_分)}</td>
+          <td>${escapeHtml(debt.债权人 || '—')}</td>
+        </tr>`).join('') : emptyRow(5, '没有在还债务。若实际仍有欠款，请到“债务”区补录。')
+
+      const recent = state.entries.slice(0, 8)
+      $('overview-activity').innerHTML = recent.length ? recent.map((entry) => `
+        <li>
+          <strong>${escapeHtml(entry.类型)} · <span class="money">${formatMoney(entry.金额_分)}</span></strong>
+          <div>${escapeHtml(assetName(entry.assets_id))}${entry.debts_id ? ` → ${escapeHtml(debtName(entry.debts_id))}` : ''}</div>
+          <div class="activity-meta">${escapeHtml(entry.occurred_on)} · ${escapeHtml(entry.对手方 || entry.备注 || '无补充说明')}</div>
+        </li>`).join('') : '<li class="empty">还没有流水。先去“流水”区记一笔，或到“资产”区建立带期初的账户。</li>'
+    }
+
+    function renderEntries() {
+      const type = $('entry-filter-type').value
+      const keyword = $('entry-filter-keyword').value.trim().toLowerCase()
+      const from = $('entry-filter-from').value
+      const to = $('entry-filter-to').value
+
+      const filtered = state.entries.filter((entry) => {
+        if (type && entry.类型 !== type) return false
+        if (from && entry.occurred_on < from) return false
+        if (to && entry.occurred_on > to) return false
+        if (keyword) {
+          const haystack = [entry.对手方, entry.备注, assetName(entry.assets_id), debtName(entry.debts_id)]
+            .join(' ').toLowerCase()
+          if (!haystack.includes(keyword)) return false
+        }
+        return true
+      })
+
+      $('entry-rows').innerHTML = filtered.length ? filtered.map((entry) => `
+        <tr>
+          <td>${escapeHtml(entry.id)}</td>
+          <td>${escapeHtml(entry.occurred_on)}</td>
+          <td>${escapeHtml(entry.类型)}</td>
+          <td class="money">${formatMoney(entry.金额_分)}</td>
+          <td>${escapeHtml(assetName(entry.assets_id))}</td>
+          <td>${escapeHtml(debtName(entry.debts_id))}</td>
+          <td>${escapeHtml(entry.对手方 || '—')}</td>
+          <td>${escapeHtml(entry.备注 || '—')}</td>
+        </tr>`).join('') : emptyRow(8, state.entries.length ? '当前筛选条件下没有记录，可以清除筛选再试。' : '还没有流水。用上方表单记第一笔，新记录会出现在这里。')
+      $('entry-count').textContent = `显示 ${filtered.length} 条 / 已加载 ${state.entries.length} 条；筛选只作用于已加载记录。`
+    }
+
+    function renderDebts() {
+      $('debt-rows').innerHTML = state.debts.length ? state.debts.map((debt) => {
+        const active = debt.状态 === '在还'
+        return `<tr>
+          <td>${escapeHtml(debt.id)}</td>
+          <td>${escapeHtml(debt.名目)}</td>
+          <td>${escapeHtml(debt.类型)}</td>
+          <td><span class="status ${active ? 'active' : 'closed'}">${escapeHtml(debt.状态)}</span></td>
+          <td>${escapeHtml(debt.债权人 || '—')}</td>
+          <td>${escapeHtml(debt.剩余期数)}</td>
+          <td class="money">${formatMoney(debt.剩余义务_分)}</td>
+          <td class="money">${formatMoney(debt.月供_分)}</td>
+        </tr>`
+      }).join('') : emptyRow(8, '还没有债务记录。可补录旧债，或用“新债借入”同时记到账。')
+    }
+
+    function renderAssets() {
+      $('asset-rows').innerHTML = state.assets.length ? state.assets.map((asset) => `
+        <tr>
+          <td>${escapeHtml(asset.id)}</td>
+          <td>${escapeHtml(asset.名目)}</td>
+          <td>${escapeHtml(asset.种类)}</td>
+          <td class="money">${formatMoney(asset.余额_分)}</td>
+          <td><button class="button small secondary" type="button" data-edit-asset="${escapeHtml(asset.id)}">编辑</button></td>
+        </tr>`).join('') : emptyRow(5, '还没有资产。先用上方表单登记现金账户或其他资产。')
+    }
+
+    function renderAll() {
+      renderSelects()
+      renderSummary()
+      renderEntries()
+      renderDebts()
+      renderAssets()
+    }
+
+    /**
+     * 四个读取接口独立结算：一个失败时，另外三个区仍然可用，不白屏。
+     * 返回错误列表交给调用方集中显示，避免四个请求互相覆盖错误消息。
+     */
+    async function refreshAllData() {
+      const limit = $('entry-limit').value
+      const jobs = [
+        ['读取概览', '/summary'],
+        ['读取资产', '/assets'],
+        ['读取债务', '/debts'],
+        ['读取流水', `/entries?limit=${encodeURIComponent(limit)}`],
+      ]
+      const results = await Promise.allSettled(jobs.map(([, path]) => api(path)))
+      const errors = []
+      results.forEach((result, index) => {
+        const [label] = jobs[index]
+        if (result.status === 'rejected') {
+          errors.push(`${label}：${result.reason instanceof Error ? result.reason.message : String(result.reason)}`)
+          return
+        }
+        if (index === 0) state.summary = result.value
+        if (index === 1) state.assets = result.value.资产
+        if (index === 2) state.debts = result.value.债务
+        if (index === 3) state.entries = result.value.流水
+      })
+      renderAll()
+      return errors
+    }
+
+    async function refreshWithMessage(operation = '刷新账目') {
+      showMessage('loading', `${operation}中…`)
+      const errors = await refreshAllData()
+      if (errors.length) showMessage('error', errors.join('；'))
+      else showMessage('success', `${operation}完成，四个功能区已同步。`)
+    }
+
+    /** 防重复提交：pending 期间直接忽略第二次 submit，并禁用真正的提交按钮。 */
+    async function submitForm(form, operation, task) {
+      if (form.dataset.pending === 'true') return
+      form.dataset.pending = 'true'
+      form.setAttribute('aria-busy', 'true')
+      const button = form.querySelector('button[type="submit"]')
+      const originalText = button.textContent
+      button.disabled = true
+      button.textContent = '提交中…'
+      showMessage('loading', `${operation}中，请勿重复提交…`)
+      try {
+        await task()
+      } catch (error) {
+        // 失败时不 reset，用户已填内容保留，便于核对与重试。
+        showOperationError(operation, error)
+      } finally {
+        form.dataset.pending = 'false'
+        form.setAttribute('aria-busy', 'false')
+        button.disabled = false
+        button.textContent = originalText
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // 表单值转换：空字符串 = 未提供；合法数字转 number。
+    // 非法文本原样发给后端，让后端返回契约里的 error，而不是前端伪造错误。
+    // ------------------------------------------------------------------
+    function formData(form) {
+      return new FormData(form)
+    }
+
+    function rawValue(data, name) {
+      const value = data.get(name)
+      return value === null ? '' : String(value).trim()
+    }
+
+    function optionalText(data, name) {
+      const value = rawValue(data, name)
+      return value === '' ? undefined : value
+    }
+
+    function numberValue(data, name) {
+      const value = rawValue(data, name)
+      if (value === '') return undefined
+      const parsed = Number(value)
+      return Number.isFinite(parsed) ? parsed : value
+    }
+
+    function idValue(data, name) {
+      const value = numberValue(data, name)
+      return value === undefined ? null : value
+    }
+
+    function putDefined(target, key, value) {
+      if (value !== undefined) target[key] = value
+    }
+
+    function setRequired(field, control, required) {
+      field.classList.toggle('required', required)
+      control.required = required
+    }
+
+    // ------------------------------------------------------------------
+    // 单页导航与类型预设。
+    // ------------------------------------------------------------------
+    function activateTab(name, focus = false) {
+      document.querySelectorAll('[data-tab]').forEach((button) => {
+        const active = button.dataset.tab === name
+        button.setAttribute('aria-selected', String(active))
+        button.tabIndex = active ? 0 : -1
+        if (active && focus) button.focus()
+      })
+      document.querySelectorAll('[data-panel]').forEach((panel) => {
+        panel.hidden = panel.dataset.panel !== name
+      })
+    }
+
+    const entryPresets = {
+      支出: { source: 'asset', target: '', note: '从资产支出；主资产必填，对手方填花钱对象。' },
+      收入: { source: '', target: 'asset', note: '收入进入资产；主资产必填，对手方填收入来源。' },
+      还款: { source: 'asset', target: 'debt', note: '资产还款到债务；主资产、关联债务和覆盖期数必填。' },
+      借入: { source: '', target: 'asset', note: '只记“已有债务”的到账。新债同时到账请用债务区的“新债借入”。' },
+      借出: { source: 'asset', target: '', note: '从资产借出；主资产必填，对手方填借给谁。' },
+      转账: { source: 'asset', target: 'asset', note: '主资产转出、对端资产转入；两个资产都必填。' },
+      转换: { source: 'asset', target: 'asset', note: '主资产转出、对端资产转入，用于现金与理财等转换。' },
+      冲正: { source: '', target: '', note: '按原账目的反方向手动填写发出者、接收者及关联 ID。' },
+    }
+
+    function applyEntryPreset() {
+      const preset = entryPresets[entryType.value]
+      entrySource.value = preset.source
+      entryTarget.value = preset.target
+      const isTransfer = entryType.value === '转账' || entryType.value === '转换'
+      const isRepayment = entryType.value === '还款'
+      const needsDebt = isRepayment || entryType.value === '借入'
+      const needsAsset = entryType.value !== '冲正'
+
+      $('entry-counter-field').hidden = !isTransfer
+      $('entry-periods-field').hidden = !isRepayment
+      setRequired($('entry-asset-field'), entryAsset, needsAsset)
+      setRequired($('entry-debt-field'), entryDebt, needsDebt)
+      setRequired($('entry-counter-field'), entryCounter, isTransfer)
+      setRequired($('entry-periods-field'), entryPeriods, isRepayment)
+      $('entry-preset-note').textContent = preset.note
+    }
+
+    function resetEntryForm() {
+      entryForm.reset()
+      entryType.value = '支出'
+      $('entry-date').value = today()
+      entryPeriods.value = '1'
+      applyEntryPreset()
+    }
+
+    function updateDebtMode() {
+      const borrow = $('debt-mode').value === 'borrow'
+      $('borrow-fields').hidden = !borrow
+      setRequired($('borrow-fields').querySelector('.field:nth-child(1)'), $('borrow-amount'), borrow)
+      setRequired($('borrow-fields').querySelector('.field:nth-child(2)'), $('borrow-asset'), borrow)
+      setRequired($('borrow-fields').querySelector('.field:nth-child(3)'), $('borrow-date'), borrow)
+      $('debt-submit').textContent = borrow ? '建债并到账' : '补录旧债'
+      $('debt-mode-note').textContent = borrow
+        ? '后端在同一事务里创建债务和借入流水；本金留空时等于实际到账。'
+        : '只增加债务台账，不会让任何资产余额增加。'
+    }
+
+    function updateDebtType() {
+      const installment = $('debt-type').value === '分期'
+      document.querySelectorAll('.debt-installment').forEach((field) => { field.hidden = !installment })
+      setRequired($('debt-payment').closest('.field'), $('debt-payment'), installment)
+      setRequired($('debt-periods').closest('.field'), $('debt-periods'), installment)
+    }
+
+    function resetDebtForm() {
+      debtForm.reset()
+      $('debt-mode').value = 'record'
+      $('debt-type').value = '分期'
+      $('debt-paid-periods').value = '0'
+      $('debt-rate').value = '0'
+      $('borrow-date').value = today()
+      updateDebtType()
+      updateDebtMode()
+    }
+
+    function updateAssetKind() {
+      const kind = $('asset-kind').value
+      const cash = kind === '现金' || kind === '预算账户'
+      const editing = state.editingAssetId !== null
+
+      document.querySelectorAll('.asset-opening').forEach((field) => { field.hidden = editing || !cash })
+      document.querySelectorAll('.asset-valuation').forEach((field) => { field.hidden = cash })
+      $('asset-kind-note').textContent = cash
+        ? '现金 / 预算账户的余额由流水计算，可携带期初。'
+        : '此种类余额由当前估值决定，不能携带期初金额。'
+    }
+
+    function resetAssetForm() {
+      state.editingAssetId = null
+      assetForm.reset()
+      $('asset-edit-id').value = ''
+      $('asset-kind').disabled = false
+      $('asset-form-title').textContent = '登记资产'
+      $('asset-submit').textContent = '登记资产'
+      $('asset-edit-banner').hidden = true
+      document.querySelectorAll('.asset-create-only').forEach((field) => { field.hidden = false })
+      document.querySelectorAll('.asset-edit-hint').forEach((hint) => { hint.hidden = true })
+      $('asset-status').replaceChildren(
+        new Option('待确认', '待确认'), new Option('在用', '在用'), new Option('已处置', '已处置'),
+      )
+      $('asset-status').value = '待确认'
+      $('asset-value').placeholder = ''
+      $('asset-value-date').placeholder = ''
+      updateAssetKind()
+    }
+
+    function startAssetEdit(id) {
+      const asset = state.assets.find((item) => item.id === Number(id))
+      if (!asset) {
+        showMessage('error', `编辑资产：没有找到 id=${id} 的资产，请刷新后重试`)
+        return
+      }
+      resetAssetForm()
+      state.editingAssetId = asset.id
+      $('asset-edit-id').value = String(asset.id)
+      $('asset-name').value = asset.名目
+      $('asset-kind').value = asset.种类
+      $('asset-kind').disabled = true // disabled 控件不会进 FormData；PATCH 因此天然不会传“种类”。
+      $('asset-form-title').textContent = `编辑资产 #${asset.id}`
+      $('asset-submit').textContent = '保存修改'
+      $('asset-edit-name').textContent = `${asset.名目}（${asset.种类}）`
+      $('asset-edit-banner').hidden = false
+      document.querySelectorAll('.asset-create-only').forEach((field) => { field.hidden = true })
+      document.querySelectorAll('.asset-edit-hint').forEach((hint) => { hint.hidden = false })
+      $('asset-status').replaceChildren(
+        new Option('不修改状态', ''), new Option('待确认', '待确认'),
+        new Option('在用', '在用'), new Option('已处置', '已处置'),
+      )
+      $('asset-status').value = ''
+      $('asset-value').placeholder = '留空 = 不修改'
+      $('asset-value-date').placeholder = '留空 = 不修改'
+      updateAssetKind()
+      assetForm.scrollIntoView({ block: 'start' })
+      $('asset-name').focus()
+    }
+
+    // ------------------------------------------------------------------
+    // 事件绑定：提交成功才重置；失败后已填内容保持不动。
+    // 每次写入后重新读取四个 GET，让概览、列表、下拉余额与后端一致。
+    // ------------------------------------------------------------------
+    document.querySelectorAll('[data-tab]').forEach((button) => {
+      button.addEventListener('click', () => activateTab(button.dataset.tab))
+      button.addEventListener('keydown', (event) => {
+        if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
+        event.preventDefault()
+        const tabs = [...document.querySelectorAll('[data-tab]')]
+        const current = tabs.indexOf(button)
+        const step = event.key === 'ArrowRight' ? 1 : -1
+        const next = tabs[(current + step + tabs.length) % tabs.length]
+        activateTab(next.dataset.tab, true)
+      })
+    })
+
+    document.querySelectorAll('[data-go-tab]').forEach((button) => {
+      button.addEventListener('click', () => activateTab(button.dataset.goTab))
+    })
+
+    document.querySelectorAll('[data-refresh]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        if (button.disabled) return
+        button.disabled = true
+        try { await refreshWithMessage() } finally { button.disabled = false }
+      })
+    })
+
+    entryType.addEventListener('change', applyEntryPreset)
+    $('entry-reset').addEventListener('click', resetEntryForm)
+    $('entry-filter-type').addEventListener('change', renderEntries)
+    $('entry-filter-keyword').addEventListener('input', renderEntries)
+    $('entry-filter-from').addEventListener('change', renderEntries)
+    $('entry-filter-to').addEventListener('change', renderEntries)
+    $('entry-limit').addEventListener('change', () => refreshWithMessage('重新加载流水'))
+    $('entry-filter-reset').addEventListener('click', () => {
+      $('entry-filter-type').value = ''
+      $('entry-filter-keyword').value = ''
+      $('entry-filter-from').value = ''
+      $('entry-filter-to').value = ''
+      renderEntries()
+    })
+
+    entryForm.addEventListener('submit', (event) => {
+      event.preventDefault()
+      submitForm(entryForm, '记一笔', async () => {
+        const data = formData(entryForm)
+        const payload = {
+          类型: rawValue(data, '类型'),
+          金额: numberValue(data, '金额'),
+          occurred_on: rawValue(data, 'occurred_on'),
+          发出者: rawValue(data, '发出者') || null,
+          接收者: rawValue(data, '接收者') || null,
+          assets_id: idValue(data, 'assets_id'),
+          debts_id: idValue(data, 'debts_id'),
+          counter_assets_id: idValue(data, 'counter_assets_id'),
+        }
+        putDefined(payload, '覆盖期数', numberValue(data, '覆盖期数'))
+        putDefined(payload, '对手方', optionalText(data, '对手方'))
+        putDefined(payload, '备注', optionalText(data, '备注'))
+
+        await api('/entries', { method: 'POST', body: JSON.stringify(payload) })
+        const errors = await refreshAllData()
+        if (errors.length) {
+          // 保存已经发生，必须明确说出来，避免用户把“刷新失败”误当“保存失败”再记一次。
+          showMessage('error', `记一笔已成功，但同步列表失败：${errors.join('；')}`)
+          return
+        }
+        resetEntryForm()
+        showMessage('success', '记一笔成功：新流水已出现在列表中，概览与关联余额已刷新。')
+      })
+    })
+
+    $('debt-mode').addEventListener('change', updateDebtMode)
+    $('debt-type').addEventListener('change', updateDebtType)
+    $('debt-reset').addEventListener('click', resetDebtForm)
+    document.querySelectorAll('[data-go-repayment]').forEach((button) => {
+      button.addEventListener('click', () => {
+        activateTab('entries')
+        entryType.value = '还款'
+        applyEntryPreset()
+        $('entry-amount').focus()
+      })
+    })
+
+    debtForm.addEventListener('submit', (event) => {
+      event.preventDefault()
+      const borrow = $('debt-mode').value === 'borrow'
+      const operation = borrow ? '新债借入' : '补录旧债'
+      submitForm(debtForm, operation, async () => {
+        const data = formData(debtForm)
+        const payload = {
+          类型: rawValue(data, '类型'),
+          名目: rawValue(data, '名目'),
+          义务总额: numberValue(data, '义务总额'),
+        }
+        const optionalNumbers = ['本金', '分期总笔数', '建账前已还期数', '每月还款日', '年化利率', '关联资产']
+        const optionalTexts = ['首期应还日', '计息方式', '债权人', '状态', '备注']
+        if ($('debt-type').value === '分期') optionalNumbers.push('每期还款额')
+        for (const key of optionalNumbers) putDefined(payload, key, numberValue(data, key))
+        for (const key of optionalTexts) putDefined(payload, key, optionalText(data, key))
+        if (borrow) {
+          payload.金额 = numberValue(data, '金额')
+          payload.assets_id = idValue(data, 'assets_id')
+          payload.occurred_on = rawValue(data, 'occurred_on')
+        }
+
+        await api(borrow ? '/borrow' : '/debts', { method: 'POST', body: JSON.stringify(payload) })
+        const errors = await refreshAllData()
+        if (errors.length) {
+          showMessage('error', `${operation}已成功，但同步列表失败：${errors.join('；')}`)
+          return
+        }
+        resetDebtForm()
+        showMessage('success', `${operation}成功：债务台账已出现新记录，概览与相关流水已同步。`)
+      })
+    })
+
+    $('asset-kind').addEventListener('change', updateAssetKind)
+    $('asset-reset').addEventListener('click', resetAssetForm)
+    $('asset-edit-cancel').addEventListener('click', resetAssetForm)
+    $('asset-rows').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-edit-asset]')
+      if (button) startAssetEdit(button.dataset.editAsset)
+    })
+
+    assetForm.addEventListener('submit', (event) => {
+      event.preventDefault()
+      const editing = state.editingAssetId !== null
+      const operation = editing ? `保存资产 #${state.editingAssetId}` : '登记资产'
+      submitForm(assetForm, operation, async () => {
+        const data = formData(assetForm)
+        let path = '/assets'
+        let method = 'POST'
+        let payload
+
+        if (editing) {
+          // PATCH 只组装出现的字段。空的可选值不进入 payload，即“传了才改”。
+          path = `/assets/${state.editingAssetId}`
+          method = 'PATCH'
+          payload = { 名目: rawValue(data, '名目') }
+          for (const key of ['当前估值']) putDefined(payload, key, numberValue(data, key))
+          for (const key of ['估值日', '状态', '备注']) putDefined(payload, key, optionalText(data, key))
+        } else {
+          const kind = rawValue(data, '种类')
+          const cash = kind === '现金' || kind === '预算账户'
+          payload = { 种类: kind, 名目: rawValue(data, '名目') }
+          for (const key of ['取得成本']) putDefined(payload, key, numberValue(data, key))
+          for (const key of ['取得日期', '用途', '状态', '备注']) putDefined(payload, key, optionalText(data, key))
+          if (cash) {
+            putDefined(payload, '期初金额', numberValue(data, '期初金额'))
+            putDefined(payload, '期初日期', optionalText(data, '期初日期'))
+          } else {
+            putDefined(payload, '当前估值', numberValue(data, '当前估值'))
+            putDefined(payload, '估值日', optionalText(data, '估值日'))
+          }
+        }
+
+        await api(path, { method, body: JSON.stringify(payload) })
+        const errors = await refreshAllData()
+        if (errors.length) {
+          showMessage('error', `${operation}已成功，但同步列表失败：${errors.join('；')}`)
+          return
+        }
+        resetAssetForm()
+        showMessage('success', `${operation}成功：资产列表、概览和资产下拉选项已刷新。`)
+      })
+    })
+
+    // 页面首次初始化：先放默认日期和联动状态，再并发拉取四个接口。
+    resetEntryForm()
+    resetDebtForm()
+    resetAssetForm()
+    const entryTypes = Object.keys(entryPresets)
+    for (const type of entryTypes) $('entry-filter-type').add(new Option(type, type))
+    refreshWithMessage('读取账目')
+  </script>
+</body>
+</html>

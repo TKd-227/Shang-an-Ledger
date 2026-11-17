@@ -38,7 +38,7 @@ import {
 // 模块加载时先保证表结构存在，再在空资产库中灌入演示数据。
 // 这两个动作发生在路由接收请求之前；初始化失败会阻止应用正常启动。
 ensureSchema()
-seedIfEmpty()
+seedIfEmpty()  //沐. 正式环境下可注释掉，避免覆盖真实数据
 
 /**
  * 把写入阶段抛出的异常组装成 400 JSON Response。
@@ -255,6 +255,9 @@ app.patch('/assets/:id', async (c) => {
   const 取或旧 = <T>(键: string, 解析: () => 结果<T>, 旧值: T): 结果<T> =>
     传了(键) ? 解析() : { ok: true, v: 旧值 }
 
+
+  
+
   const 名目 = 取或旧('名目', () => 取文本(b.名目, '名目', true), 旧.名目 as string | null)
   if (!名目.ok) return c.json({ ok: false, error: 名目.error }, 400)
   const 取得成本 = 取或旧('取得成本', () => 取元(b.取得成本, '取得成本', false), 旧.取得成本 as number | null)
@@ -399,7 +402,17 @@ app.post('/borrow', async (c) => {
   }
 })
 
-// 流水列表
+/**
+ * GET /entries —— 查询流水列表。
+ *
+ * limit 的取值规则：
+ * - 不传默认 50；
+ * - Number() 解析后为假值（0、NaN 等）也回退到 50；
+ * - 有值时与 200 取较小者。
+ *
+ * 排序：occurred_on 倒序，同一天内再按 id 倒序，保证最新流水在前。
+ * 响应字段将数据库中的“金额”改名为“金额_分”，不改变单位。
+ */
 app.get('/entries', (c) => {
   const limit = Math.min(Number(c.req.query('limit') ?? 50) || 50, 200)
   const rows = db
@@ -423,7 +436,19 @@ app.get('/entries', (c) => {
   })
 })
 
-// 记一笔
+/**
+ * POST /entries —— 记录一条流水。
+ *
+ * 流程：
+ * 1. JSON 解析失败 → 400；
+ * 2. 解析流水完成字段校验和元转分，失败 → 400；
+ * 3. 记录流水在一个事务内写 entries 并同步非现金资产估值；
+ * 4. 成功后按新 ID 读取完整流水行并返回。
+ *
+ * 数据库 CHECK、外键或事务失败会由 catch 统一转成 400。
+ * 这里保留一段独立 catch 是因为要明确说明错误文案与状态码的映射；
+ * 它与 数据库拒绝 的行为相同，未来统一错误处理时可作为合并点。
+ */
 app.post('/entries', async (c) => {
   let raw: unknown
   try {
@@ -447,16 +472,30 @@ app.post('/entries', async (c) => {
   }
 })
 
+/**
+ * 导出 Hono 应用实例。
+ * api-test 等 Node 环境直接调用 app.fetch，不需要启动网络服务。
+ * 只有直接运行 server.ts 时才会进入下面端口监听分支。
+ */
 export { app }
 
-// 端口：部署平台会注入 PORT，本地默认 3000
+/**
+ * 服务端口：优先读取部署平台注入的 PORT，本地未设置时使用 3000。
+ * 注意这里只读取一次环境变量，运行中修改 PORT 不会影响当前进程。
+ */
 const port = Number(process.env.PORT ?? 3000)
 
-// 只有「直接运行这个文件」才监听端口。
-// 被 import 时（比如 api-test）不监听——测试直接调 app.fetch，不占端口、不用联网。
+/**
+ * 判断当前模块是否是 Node 的直接入口。
+ *
+ * process.argv[1] 是实际运行脚本路径；import.meta.url 是当前模块路径。
+ * 两者的 file:// URL 一致，说明是“node src/server.ts”直接运行。
+ * 被 api-test import 时不一致，因此不监听端口，避免测试进程占用网络。
+ */
 const 是直接运行 =
-  process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href
+  ( process.argv[1] !== undefined ) && ( import.meta.url === pathToFileURL(process.argv[1]).href ) ;
 
+/** 直接运行时启动 HTTP 服务；import 场景保持静默，只提供 app 对象。 */
 if (是直接运行) {
   serve({ fetch: app.fetch, port }, () => {
     console.log(`Server is running at http://localhost:${port}`)

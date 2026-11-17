@@ -1,0 +1,743 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>上岸账本</title>
+  <style>
+    /*
+     * 视觉目标：一扇清楚、安静的门，不做展示型仪表盘。
+     * 全部样式内联，因为后端只托管 public/index.html，没有独立 CSS 路由。
+     */
+    :root {
+      --纸: #f6f7f4;
+      --卡: #fff;
+      --墨: #20241f;
+      --灰: #6d736b;
+      --线: #dfe3dc;
+      --主: #285b46;
+      --主浅: #e9f1ec;
+      --错: #a53232;
+      --好: #286445;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0 auto;
+      padding: 28px 18px 48px;
+      max-width: 920px;
+      background: var(--纸);
+      color: var(--墨);
+      font: 15px/1.6 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+    h1 { margin: 0; font-size: 24px; letter-spacing: .04em; }
+    header p, h2, .说明 { color: var(--灰); }
+    header p { margin: 0; font-size: 13px; }
+    h2 { margin: 28px 0 10px; font-size: 14px; font-weight: 500; }
+    button, input, select { font: inherit; }
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 3px solid #b8d2c3;
+      outline-offset: 1px;
+    }
+
+    /* 六个数字直接采用 /summary 的后端口径，前端不自行重算。 */
+    .总览 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 22px; }
+    .卡 { padding: 13px 15px; border: 1px solid var(--线); border-radius: 10px; background: var(--卡); }
+    .标签 { display: block; color: var(--灰); font-size: 12px; }
+    .卡 b { font-size: 21px; font-variant-numeric: tabular-nums; }
+    .卡 small { margin-left: 3px; color: var(--灰); font-size: 12px; }
+
+    form, .数据区 { border: 1px solid var(--线); border-radius: 10px; background: var(--卡); }
+    form { padding: 16px; }
+    .网格 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+    label { display: block; color: var(--灰); font-size: 13px; }
+    input, select {
+      display: block;
+      width: 100%;
+      min-height: 42px;
+      margin-top: 4px;
+      padding: 8px 10px;
+      border: 1px solid #cfd5cc;
+      border-radius: 7px;
+      background: #fff;
+      color: var(--墨);
+    }
+    input:disabled, select:disabled { background: #f0f1ee; }
+    .整行 { grid-column: 1 / -1; }
+    .分组标题 {
+      grid-column: 1 / -1;
+      margin: 4px 0 -2px;
+      padding-bottom: 5px;
+      border-bottom: 1px solid var(--线);
+      color: var(--主);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .说明 { margin: 10px 0 14px; font-size: 13px; }
+    button {
+      width: 100%;
+      min-height: 44px;
+      margin-top: 15px;
+      border: 0;
+      border-radius: 7px;
+      background: var(--主);
+      color: #fff;
+      cursor: pointer;
+    }
+    button:disabled { opacity: .55; cursor: wait; }
+    .提示 { min-height: 22px; margin: 9px 0 0; font-size: 13px; }
+    .提示.错 { color: var(--错); }
+    .提示.好 { color: var(--好); }
+    [hidden] { display: none !important; }
+
+    .数据区 { overflow: hidden; }
+    .数据工具 { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; }
+    .数据工具 strong { font-size: 14px; }
+    .数据工具 select { width: auto; min-height: 36px; margin: 0; }
+    .表滚动 { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 10px 12px; border-top: 1px solid var(--线); text-align: left; vertical-align: top; }
+    th { color: var(--灰); font-size: 12px; font-weight: 500; white-space: nowrap; }
+    td { max-width: 260px; overflow-wrap: anywhere; }
+    .数 { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .空 { padding: 24px 12px; color: var(--灰); text-align: center; }
+
+    @media (max-width: 640px) {
+      body { padding: 20px 12px 36px; }
+      header { display: block; }
+      header p { margin-top: 3px; }
+      .总览 { grid-template-columns: repeat(2, 1fr); }
+      .网格 { grid-template-columns: 1fr; }
+      .整行, .分组标题 { grid-column: auto; }
+      .卡 b { font-size: 19px; }
+      th, td { padding: 9px 10px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>上岸账本</h1>
+    <p>金额填写元，账目落库为分</p>
+  </header>
+
+  <main>
+    <section class="总览" aria-label="账目总览">
+      <div class="卡"><span class="标签">可动用</span><b id="可动用">—</b><small>元</small></div>
+      <div class="卡"><span class="标签">负债</span><b id="负债">—</b><small>元</small></div>
+      <div class="卡"><span class="标签">跑道</span><b id="跑道">—</b><small>月</small></div>
+      <div class="卡"><span class="标签">资产合计</span><b id="资产合计">—</b><small>元</small></div>
+      <div class="卡"><span class="标签">净资产</span><b id="净资产">—</b><small>元</small></div>
+      <div class="卡"><span class="标签">本月预算</span><b id="本月预算">—</b><small>元</small></div>
+    </section>
+
+    <h2>记一笔 / 建一笔</h2>
+    <!-- 全页只有这一个表单。切换功能只改变可见字段，不创建第二个表单。 -->
+    <form id="功能表单">
+      <label class="整行" for="功能">功能
+        <select id="功能">
+          <optgroup label="日常流水">
+            <option value="支出">支出</option>
+            <option value="收入">收入</option>
+            <option value="还款">还款</option>
+            <option value="转账">转账</option>
+            <option value="转换">转换</option>
+            <option value="期初">期初</option>
+          </optgroup>
+          <optgroup label="建账">
+            <option value="借款到账">借款到账（建债务 + 记到账）</option>
+            <option value="登记资产">登记资产</option>
+            <option value="补录债务">补录债务（不产生到账）</option>
+          </optgroup>
+        </select>
+      </label>
+      <p class="说明" id="功能说明"></p>
+
+      <div class="网格">
+        <!-- 普通流水与借款到账共用这些字段；建资产/补录债务时整组隐藏。 -->
+        <label id="行金额" for="金额"><span id="金额标签">金额（元）</span>
+          <input id="金额" type="number" min="0.01" max="999999999999" step="0.01" inputmode="decimal" placeholder="20.50">
+        </label>
+        <label id="行日期" for="日期">发生日期
+          <input id="日期" type="date">
+        </label>
+        <label id="行从资产" for="从资产">从哪个资产出
+          <select id="从资产"></select>
+        </label>
+        <label id="行到资产" for="到资产"><span id="到资产标签">到哪个资产</span>
+          <select id="到资产"></select>
+        </label>
+        <label id="行债务" for="还款债务">还哪笔债
+          <select id="还款债务"></select>
+        </label>
+        <label id="行覆盖期数" for="覆盖期数">覆盖期数
+          <input id="覆盖期数" type="number" min="1" max="600" step="1" value="1" inputmode="numeric">
+        </label>
+        <label id="行对手方" class="整行" for="对手方">对手方（可选）
+          <input id="对手方" maxlength="200" placeholder="饭店 / 房东 / 银行">
+        </label>
+
+        <!-- 登记资产字段。现金类与非现金类切换时，再按后端规则细分。 -->
+        <div id="资产字段" class="网格 整行" hidden>
+          <div class="分组标题">资产资料</div>
+          <label for="资产种类">种类
+            <select id="资产种类">
+              <option>现金</option><option>预算账户</option><option>实物</option>
+              <option>理财</option><option>保险</option><option>债权</option>
+            </select>
+          </label>
+          <label for="资产名目">名目
+            <input id="资产名目" maxlength="200" placeholder="工行储蓄卡">
+          </label>
+          <label id="行期初金额" for="期初金额">期初金额（元，可选）
+            <input id="期初金额" type="number" min="0" max="999999999999" step="0.01" inputmode="decimal">
+          </label>
+          <label id="行期初日期" for="期初日期">期初日期
+            <input id="期初日期" type="date">
+          </label>
+          <label id="行当前估值" for="当前估值">当前估值（元）
+            <input id="当前估值" type="number" min="0" max="999999999999" step="0.01" inputmode="decimal">
+          </label>
+          <label id="行估值日" for="估值日">估值日（可选）
+            <input id="估值日" type="date">
+          </label>
+          <label id="行取得成本" for="取得成本">取得成本（元）
+            <input id="取得成本" type="number" min="0" max="999999999999" step="0.01" inputmode="decimal">
+          </label>
+          <label id="行取得日期" for="取得日期">取得日期
+            <input id="取得日期" type="date">
+          </label>
+          <label for="资产用途">用途
+            <select id="资产用途">
+              <option value="不适用">不适用</option><option>自用</option>
+              <option>外用</option><option>闲置</option>
+            </select>
+          </label>
+          <label for="资产状态">状态
+            <select id="资产状态">
+              <option>在用</option><option>待确认</option><option>已处置</option>
+            </select>
+          </label>
+        </div>
+
+        <!-- 借款到账与补录债务共用同一份字段，区别只在组装请求时是否附带到账信息。 -->
+        <div id="债务字段" class="网格 整行" hidden>
+          <div class="分组标题">债务资料</div>
+          <label for="债务类型">类型
+            <select id="债务类型"><option>分期</option><option>到期</option></select>
+          </label>
+          <label for="债务名目">名目
+            <input id="债务名目" maxlength="200" placeholder="某笔分期">
+          </label>
+          <label for="义务总额">义务总额（元）
+            <input id="义务总额" type="number" min="0.01" max="999999999999" step="0.01" inputmode="decimal">
+          </label>
+          <label for="本金">本金（元，可选）
+            <input id="本金" type="number" min="0" max="999999999999" step="0.01" inputmode="decimal" placeholder="借款到账时缺省为到账金额">
+          </label>
+          <label class="分期字段" for="每期还款额">每期还款额（元）
+            <input id="每期还款额" type="number" min="0.01" max="999999999999" step="0.01" inputmode="decimal">
+          </label>
+          <label class="分期字段" for="分期总笔数">分期总笔数
+            <input id="分期总笔数" type="number" min="1" max="600" step="1" inputmode="numeric">
+          </label>
+          <label class="分期字段" for="建账前已还期数">建账前已还期数
+            <input id="建账前已还期数" type="number" min="0" max="600" step="1" value="0" inputmode="numeric">
+          </label>
+          <label for="每月还款日">每月还款日（可选）
+            <input id="每月还款日" type="number" min="1" max="31" step="1" inputmode="numeric">
+          </label>
+          <label for="首期应还日"><span id="首期应还日标签">首期应还日</span>（可选）
+            <input id="首期应还日" type="date">
+          </label>
+          <label for="年化利率">年化利率（%，可选）
+            <input id="年化利率" type="number" min="0" max="100" step="0.01" inputmode="decimal" placeholder="例如 5.5">
+          </label>
+          <label for="计息方式">计息方式
+            <select id="计息方式">
+              <option value="flat">flat（固定）</option>
+              <option value="revolving">revolving（循环）</option>
+            </select>
+          </label>
+          <label for="债权人">债权人（可选）
+            <input id="债权人" maxlength="200" placeholder="银行 / 平台 / 亲友">
+          </label>
+          <label for="关联资产">关联资产（可选）
+            <select id="关联资产"></select>
+          </label>
+        </div>
+
+        <label class="整行" for="备注">备注（可选）
+          <input id="备注" maxlength="500" placeholder="补充一句，方便以后看懂">
+        </label>
+      </div>
+
+      <button id="提交" type="submit">提交</button>
+      <!-- 不是 toast：提示固定留在表单里，成功与失败都可回看。 -->
+      <p class="提示" id="提示" role="status" aria-live="polite"></p>
+    </form>
+
+    <h2>账目数据</h2>
+    <section class="数据区">
+      <div class="数据工具">
+        <strong id="表格标题">最近流水</strong>
+        <label for="数据视图">查看
+          <select id="数据视图">
+            <option value="流水">最近流水</option>
+            <option value="资产">资产</option>
+            <option value="债务">债务</option>
+          </select>
+        </label>
+      </div>
+      <div class="表滚动">
+        <!-- 全页只有这一个表格；表头与表体随数据视图切换。 -->
+        <table>
+          <thead id="表头"></thead>
+          <tbody id="表体"><tr><td class="空">载入中…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    'use strict'
+
+    /*
+     * ============================ 数据契约 ============================
+     * 1. 所有金额输入框均由人填写“元”，请求体使用 JSON number，不提前乘 100。
+     * 2. 查询响应的 *_分 字段只在 从分转元() 中除以 100，并只用于展示。
+     * 3. POST 返回的 saved 是数据库原始行；本页不拿 saved 猜单位，而是重新 GET。
+     * 4. 年化利率例外：界面填百分数 5.5，请求按后端约定转成整数基点 550。
+     */
+
+    const $ = (id) => document.getElementById(id)
+    const 从分转元 = (分) => (Number(分) / 100).toFixed(2)
+    const 空到null = (值) => 值.trim() === '' ? null : 值.trim()
+    const 可选数字 = (值) => 值 === '' ? null : Number(值)
+    const 可选整数 = (值) => 值 === '' ? null : Number(值)
+    const 必选id = (id, 提示) => {
+      if (!$(id).value) throw new Error(提示)
+      return Number($(id).value)
+    }
+
+    let 资产 = []
+    let 债务 = []
+    let 流水 = []
+    let 正在提交 = false
+
+    /*
+     * 流水方向是后端最重要的映射：
+     * - 单资产流水使用 assets_id；
+     * - 资产到资产时，来源放 assets_id，去向放 counter_assets_id；
+     * - 还款时 assets_id + debts_id，发出者 asset、接收者 debt。
+     * 借入不走本表：借款到账会调用 /borrow，避免只有到账、没有债务。
+     */
+    const 流水规则 = {
+      支出: { 从资产: true, 到资产: false, 债务: false },
+      收入: { 从资产: false, 到资产: true, 债务: false },
+      期初: { 从资产: false, 到资产: true, 债务: false },
+      还款: { 从资产: true, 到资产: false, 债务: true },
+      转账: { 从资产: true, 到资产: true, 债务: false },
+      转换: { 从资产: true, 到资产: true, 债务: false },
+    }
+
+    const 功能说明 = {
+      支出: '从某个资产扣钱，记录一笔支出。',
+      收入: '钱进入某个资产，记录一笔收入。',
+      还款: '资产减少、债务减少；提前结清时请填写实际覆盖期数。',
+      转账: '两个资产之间转移，来源与去向不能相同。',
+      转换: '把一种资产转换成另一种，例如现金买入理财。',
+      期初: '给已有资产补一条期初流水；新账户也可直接用“登记资产”。',
+      借款到账: '调用 /borrow：在同一个后端事务里创建债务并记录实际到账。',
+      登记资产: '现金/预算账户可填期初；其他资产必须填当前估值，实物还需成本与取得日期。',
+      补录债务: '只建立已有债务，不产生到账流水；新借款且钱已到账请选“借款到账”。',
+    }
+
+    function 本地今天() {
+      // 不用 toISOString()：它按 UTC 取日期，本地午夜附近可能差一天。
+      const t = new Date()
+      const 月 = String(t.getMonth() + 1).padStart(2, '0')
+      const 日 = String(t.getDate()).padStart(2, '0')
+      return `${t.getFullYear()}-${月}-${日}`
+    }
+
+    function 写提示(文字 = '', 类型 = '') {
+      $('提示').textContent = 文字
+      $('提示').className = `提示${类型 ? ' ' + 类型 : ''}`
+    }
+
+    /*
+     * 统一响应入口：HTTP 非 2xx、JSON 业务 ok=false、非 JSON 响应都在这里变成 Error。
+     * 这样初始加载与提交使用同一套错误处理，不会把后端错误当成功。
+     */
+    async function 请求(path, 选项) {
+      const res = await fetch(path, 选项)
+      let data
+      try {
+        data = await res.json()
+      } catch {
+        throw new Error(`服务器未返回 JSON（HTTP ${res.status}）`)
+      }
+      if (!res.ok || !data.ok) throw new Error(data.error || `请求失败（HTTP ${res.status}）`)
+      return data
+    }
+
+    // 动态节点一律用 textContent 写文本，避免资产名、备注等用户输入被当成 HTML 执行。
+    function 新建单元格(文字, 类名 = '') {
+      const td = document.createElement('td')
+      td.textContent = 文字
+      if (类名) td.className = 类名
+      return td
+    }
+
+    function 填下拉(select, 行, 文本函数, 空文本) {
+      const 旧值 = select.value
+      select.replaceChildren()
+      if (!行.length) {
+        select.add(new Option(空文本, ''))
+        select.disabled = true
+        return
+      }
+      for (const item of 行) select.add(new Option(文本函数(item), String(item.id)))
+      // 刷新后尽量保留用户选择；目标已不存在时才回到第一项。
+      if ([...select.options].some((option) => option.value === 旧值)) select.value = 旧值
+      select.disabled = false
+    }
+
+    function 刷新下拉() {
+      const 资产文本 = (x) => `${x.名目}｜${x.种类}｜${从分转元(x.余额_分)} 元`
+      填下拉($('从资产'), 资产, 资产文本, '暂无资产，请先登记')
+      填下拉($('到资产'), 资产, 资产文本, '暂无资产，请先登记')
+      填下拉($('关联资产'), 资产, 资产文本, '暂无资产')
+      $('关联资产').add(new Option('不关联', ''), 0)
+
+      // 还款只应列“在还”的债；补录已结清债务后不应再出现在还款入口。
+      const 在还 = 债务.filter((x) => x.状态 === '在还')
+      填下拉($('还款债务'), 在还, (x) =>
+        `${x.名目}｜剩 ${从分转元(x.剩余义务_分)} 元 / ${x.剩余期数} 期`, '暂无在还债务')
+    }
+
+    function 设字段(行id, 显示, 必填 = false) {
+      const 行 = $(行id)
+      行.hidden = !显示
+      const control = 行.querySelector('input, select')
+      if (control) control.required = 显示 && 必填
+    }
+
+    function 切换资产种类() {
+      const 种类 = $('资产种类').value
+      const 现金类 = 种类 === '现金' || 种类 === '预算账户'
+      const 实物 = 种类 === '实物'
+      设字段('行期初金额', 现金类)
+      设字段('行期初日期', 现金类)
+      设字段('行当前估值', !现金类, !现金类)
+      设字段('行估值日', !现金类)
+      设字段('行取得成本', 实物, 实物)
+      设字段('行取得日期', 实物, 实物)
+    }
+
+    function 切换债务类型() {
+      const 分期 = $('债务类型').value === '分期'
+      document.querySelectorAll('.分期字段').forEach((行) => {
+        行.hidden = !分期
+        const input = 行.querySelector('input')
+        input.required = 分期 && input.id !== '建账前已还期数'
+      })
+      $('首期应还日标签').textContent = 分期 ? '首期应还日' : '到期日'
+    }
+
+    function 切换功能() {
+      const 功能 = $('功能').value
+      const 是流水 = Object.hasOwn(流水规则, 功能)
+      const 是借款 = 功能 === '借款到账'
+      const 是资产 = 功能 === '登记资产'
+      const 是债务 = 功能 === '补录债务' || 是借款
+      const 规则 = 流水规则[功能]
+
+      $('功能说明').textContent = 功能说明[功能]
+      $('资产字段').hidden = !是资产
+      $('债务字段').hidden = !是债务
+      // display:none 不会自动取消 required；隐藏分组若仍有必填项，浏览器会阻止其他功能提交。
+      if (!是资产) $('资产字段').querySelectorAll('input, select').forEach((x) => { x.required = false })
+      if (!是债务) $('债务字段').querySelectorAll('input, select').forEach((x) => { x.required = false })
+      $('资产名目').required = 是资产
+      $('债务名目').required = 是债务
+      $('义务总额').required = 是债务
+
+      设字段('行金额', 是流水 || 是借款, 是流水 || 是借款)
+      $('金额标签').textContent = 是借款 ? '实际到账金额（元）' : '金额（元）'
+      设字段('行日期', 是流水 || 是借款, 是流水 || 是借款)
+      设字段('行从资产', Boolean(是流水 && 规则.从资产), Boolean(是流水 && 规则.从资产))
+      设字段('行到资产', (是流水 && 规则.到资产) || 是借款, (是流水 && 规则.到资产) || 是借款)
+      $('到资产标签').textContent = 是借款 ? '到账资产' : (功能 === '收入' || 功能 === '期初' ? '进入哪个资产' : '到哪个资产')
+      设字段('行债务', Boolean(是流水 && 规则.债务), Boolean(是流水 && 规则.债务))
+      设字段('行覆盖期数', 功能 === '还款', 功能 === '还款')
+      设字段('行对手方', 是流水)
+      $('提交').textContent = 是资产 ? '登记资产' : 功能 === '补录债务' ? '补录债务' : 是借款 ? '借款并到账' : '记一笔'
+
+      if (是资产) 切换资产种类()
+      if (是债务) 切换债务类型()
+    }
+
+    function 组装流水() {
+      const 类型 = $('功能').value
+      const 规则 = 流水规则[类型]
+      const body = {
+        类型,
+        金额: Number($('金额').value),
+        occurred_on: $('日期').value,
+        发出者: null,
+        接收者: null,
+        assets_id: null,
+        debts_id: null,
+        counter_assets_id: null,
+        对手方: 空到null($('对手方').value),
+        备注: 空到null($('备注').value),
+      }
+      if (规则.从资产) {
+        body.发出者 = 'asset'
+        body.assets_id = 必选id('从资产', '请先选择来源资产；没有资产时请先登记')
+      }
+      if (规则.到资产) {
+        body.接收者 = 'asset'
+        if (body.assets_id === null) body.assets_id = 必选id('到资产', '请先选择接收资产；没有资产时请先登记')
+        else body.counter_assets_id = 必选id('到资产', '请先选择去向资产')
+      }
+      if (规则.债务) {
+        body.接收者 = 'debt'
+        body.debts_id = 必选id('还款债务', '请先选择在还债务；没有债务时请先补录')
+        body.覆盖期数 = Number($('覆盖期数').value)
+      }
+      if (body.counter_assets_id !== null && body.assets_id === body.counter_assets_id) {
+        throw new Error('来源资产和去向资产不能相同')
+      }
+      return { path: '/entries', body }
+    }
+
+    function 组装资产() {
+      const 种类 = $('资产种类').value
+      const 现金类 = 种类 === '现金' || 种类 === '预算账户'
+      const 实物 = 种类 === '实物'
+      const body = {
+        种类,
+        名目: $('资产名目').value.trim(),
+        用途: $('资产用途').value,
+        状态: $('资产状态').value,
+        备注: 空到null($('备注').value),
+        期初金额: 现金类 ? 可选数字($('期初金额').value) : null,
+        期初日期: 现金类 ? ($('期初日期').value || null) : null,
+        当前估值: 现金类 ? null : 可选数字($('当前估值').value),
+        估值日: 现金类 ? null : ($('估值日').value || null),
+        取得成本: 实物 ? 可选数字($('取得成本').value) : null,
+        取得日期: 实物 ? ($('取得日期').value || null) : null,
+      }
+      if (body.期初金额 !== null && !body.期初日期) throw new Error('填写期初金额后，必须填写期初日期')
+      return { path: '/assets', body }
+    }
+
+    function 组装债务(含到账) {
+      const 分期 = $('债务类型').value === '分期'
+      const 年利率文本 = $('年化利率').value
+      const body = {
+        类型: $('债务类型').value,
+        名目: $('债务名目').value.trim(),
+        义务总额: Number($('义务总额').value),
+        本金: 可选数字($('本金').value),
+        每期还款额: 分期 ? Number($('每期还款额').value) : null,
+        分期总笔数: 分期 ? Number($('分期总笔数').value) : null,
+        建账前已还期数: 分期 ? Number($('建账前已还期数').value || 0) : 0,
+        首期应还日: $('首期应还日').value || null,
+        每月还款日: 可选整数($('每月还款日').value),
+        // 后端年化利率是基点：5.5% × 100 = 550；四舍五入保证传整数。
+        年化利率: 年利率文本 === '' ? 0 : Math.round(Number(年利率文本) * 100),
+        计息方式: $('计息方式').value,
+        债权人: 空到null($('债权人').value),
+        状态: '在还',
+        关联资产: 可选整数($('关联资产').value),
+        备注: 空到null($('备注').value),
+      }
+      if (含到账) {
+        body.金额 = Number($('金额').value)
+        body.assets_id = 必选id('到资产', '请选择到账资产；没有资产时请先登记')
+        body.occurred_on = $('日期').value
+      }
+      return { path: 含到账 ? '/borrow' : '/debts', body }
+    }
+
+    function 组装请求() {
+      const 功能 = $('功能').value
+      if (Object.hasOwn(流水规则, 功能)) return 组装流水()
+      if (功能 === '登记资产') return 组装资产()
+      return 组装债务(功能 === '借款到账')
+    }
+
+    function 渲染表头(列) {
+      const tr = document.createElement('tr')
+      for (const [文字, 类名] of 列) {
+        const th = document.createElement('th')
+        th.textContent = 文字
+        if (类名) th.className = 类名
+        tr.append(th)
+      }
+      $('表头').replaceChildren(tr)
+    }
+
+    function 渲染空表(列数, 文字) {
+      const tr = document.createElement('tr')
+      const td = 新建单元格(文字, '空')
+      td.colSpan = 列数
+      tr.append(td)
+      $('表体').replaceChildren(tr)
+    }
+
+    function 资产名(id) {
+      if (id === null) return ''
+      return 资产.find((x) => x.id === id)?.名目 || `资产 #${id}`
+    }
+
+    function 债务名(id) {
+      if (id === null) return ''
+      return 债务.find((x) => x.id === id)?.名目 || `债务 #${id}`
+    }
+
+    function 渲染表格() {
+      const 视图 = $('数据视图').value
+      $('表格标题').textContent = 视图 === '流水' ? '最近流水' : 视图 === '资产' ? '资产' : '债务'
+      const rows = []
+      let 列
+
+      if (视图 === '流水') {
+        列 = [['日期'], ['类型'], ['金额（元）', '数'], ['关联'], ['对手方 / 备注']]
+        for (const x of 流水) {
+          const tr = document.createElement('tr')
+          tr.append(
+            新建单元格(x.occurred_on),
+            新建单元格(x.类型),
+            新建单元格(从分转元(x.金额_分), '数'),
+            // /entries 不返回 counter_assets_id，所以这里只展示响应中实际存在的关联。
+            新建单元格([资产名(x.assets_id), 债务名(x.debts_id)].filter(Boolean).join(' → ') || '—'),
+            新建单元格([x.对手方, x.备注].filter(Boolean).join(' · ') || '—'),
+          )
+          rows.push(tr)
+        }
+      } else if (视图 === '资产') {
+        列 = [['名目'], ['种类'], ['余额（元）', '数']]
+        for (const x of 资产) {
+          const tr = document.createElement('tr')
+          tr.append(新建单元格(x.名目), 新建单元格(x.种类), 新建单元格(从分转元(x.余额_分), '数'))
+          rows.push(tr)
+        }
+      } else {
+        列 = [['名目'], ['类型 / 状态'], ['剩余义务（元）', '数'], ['月供（元）', '数'], ['剩余期数', '数']]
+        for (const x of 债务) {
+          const tr = document.createElement('tr')
+          tr.append(
+            新建单元格(x.名目),
+            新建单元格(`${x.类型} / ${x.状态}`),
+            新建单元格(从分转元(x.剩余义务_分), '数'),
+            新建单元格(从分转元(x.月供_分), '数'),
+            新建单元格(String(x.剩余期数), '数'),
+          )
+          rows.push(tr)
+        }
+      }
+
+      渲染表头(列)
+      if (!rows.length) {
+        渲染空表(列.length, 视图 === '流水' ? '还没有流水' : `还没有${视图}`)
+        return
+      }
+      $('表体').replaceChildren(...rows)
+    }
+
+    function 渲染总览(s) {
+      $('可动用').textContent = 从分转元(s.可动用_分)
+      $('负债').textContent = 从分转元(s.负债合计_分)
+      $('资产合计').textContent = 从分转元(s.资产合计_分)
+      $('净资产').textContent = 从分转元(s.净资产_分)
+      // null 是合法业务状态，不做除法；跑道本身也不是“分”，直接展示月数。
+      $('本月预算').textContent = s.本月预算_分 === null ? '—' : 从分转元(s.本月预算_分)
+      $('跑道').textContent = s.跑道月数 === null ? '—' : s.跑道月数
+    }
+
+    async function 刷新全部() {
+      // 四个读取互不依赖，并行请求；任何一个失败都由 Promise.all 统一抛出。
+      const [summary, assets, debts, entries] = await Promise.all([
+        请求('/summary'),
+        请求('/assets'),
+        请求('/debts'),
+        请求('/entries?limit=50'),
+      ])
+      资产 = assets.资产
+      债务 = debts.债务
+      流水 = entries.流水
+      渲染总览(summary)
+      刷新下拉()
+      渲染表格()
+    }
+
+    function 清理成功字段() {
+      // 保留功能、日期和建账类型，方便连续录入；只清本次具体数值与文本。
+      for (const id of ['金额', '对手方', '备注', '资产名目', '期初金额', '当前估值', '取得成本',
+        '债务名目', '义务总额', '本金', '每期还款额', '分期总笔数', '债权人']) $(id).value = ''
+      $('覆盖期数').value = '1'
+      $('建账前已还期数').value = '0'
+    }
+
+    $('功能表单').addEventListener('submit', async (event) => {
+      event.preventDefault()
+      if (正在提交) return // 禁用按钮之外的第二道前端防重复；后端本身没有幂等键。
+
+      // 浏览器先检查当前可见字段的 required/min/max/step，失败不会发请求。
+      if (!$('功能表单').reportValidity()) return
+      正在提交 = true
+      $('提交').disabled = true
+      写提示('提交中…')
+
+      try {
+        const { path, body } = 组装请求()
+        await 请求(path, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+
+        // 到达这里说明后端已保存。刷新失败也绝不能说“没记上”，否则用户重试会重复记账。
+        写提示('已保存，正在刷新…', '好')
+        清理成功字段()
+        try {
+          await 刷新全部()
+          写提示('已保存，余额与表格已更新。', '好')
+        } catch (error) {
+          写提示(`已保存，但刷新失败：${error.message}。请勿重复提交，可稍后刷新页面。`, '错')
+        }
+      } catch (error) {
+        // 请求未成功时不清表单，用户可修正后直接重试。
+        写提示(`未保存：${error.message}`, '错')
+      } finally {
+        正在提交 = false
+        $('提交').disabled = false
+      }
+    })
+
+    $('功能').addEventListener('change', 切换功能)
+    $('资产种类').addEventListener('change', 切换资产种类)
+    $('债务类型').addEventListener('change', 切换债务类型)
+    $('数据视图').addEventListener('change', 渲染表格)
+
+    async function 初始化() {
+      const 今天 = 本地今天()
+      $('日期').value = 今天
+      $('期初日期').value = 今天
+      $('估值日').value = 今天
+      切换功能()
+      await 刷新全部()
+    }
+
+    初始化().catch((error) => {
+      写提示(`载入失败：${error.message}。请确认后端已启动，再从本页重试。`, '错')
+      渲染空表(1, '数据载入失败')
+    })
+  </script>
+</body>
+</html>
