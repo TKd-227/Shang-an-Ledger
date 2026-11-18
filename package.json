@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx src/server.ts",
+    "mcp": "tsx src/mcp.ts",
     "check": "tsc --noEmit",
     "db:verify": "tsx src/verify.ts",
     "db:probe": "tsx src/review-probe.ts",
@@ -14,8 +15,10 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.5",
+    "@modelcontextprotocol/sdk": "^1.20.0",
     "better-sqlite3": "^13.0.3",
-    "hono": "^4.13.13"
+    "hono": "^4.13.13",
+    "zod": "^3.25.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",

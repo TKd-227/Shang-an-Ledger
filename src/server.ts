@@ -59,10 +59,10 @@ const app = new Hono()
 
 /**
  * GET / —— 返回单页前端。
- * 每次请求都从 process.cwd()/public/index.html 重新读取，修改 HTML 后无需重启服务。
+ * 每次请求都从 process.cwd()/public/index_v3.html 重新读取，修改 HTML 后无需重启服务。
  * 此路由不接触数据库；文件路径由服务端固定拼接，不接受用户提供的文件名。
  */
-app.get('/', (c) => c.html(readFileSync(join(process.cwd(), 'public', 'index.html'), 'utf8')))
+app.get('/', (c) => c.html(readFileSync(join(process.cwd(), 'public', 'index_v3.html'), 'utf8')))
 
 /** GET /ping —— 无数据库依赖的存活检查，时间使用标准 ISO8601 UTC 字符串。 */
 app.get('/ping', (c) => c.json({ ok: true, msg: '上岸账本活着', time: new Date().toISOString() }))
