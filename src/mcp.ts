@@ -21,6 +21,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 
+
 // 铁律①：普通日志全部改道 stderr，保证 stdout 干净。
 console.log = (...args: unknown[]) => console.error(...args)
 
@@ -198,3 +199,6 @@ server.registerTool(
 // ------------------------------------------------------------------
 await server.connect(new StdioServerTransport())
 console.error('[mcp] shangan-ledger MCP 服务器已就绪（stdio）')
+
+
+
