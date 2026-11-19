@@ -54,7 +54,17 @@ const 失败 = (msg: string): 工具结果 => ({
 // ------------------------------------------------------------------
 // 注册 MCP 服务器与工具
 // ------------------------------------------------------------------
-const server = new McpServer({ name: 'shangan-ledger', version: '0.1.0' })
+// ① server 级说明：握手时自动送达宿主
+const server = new McpServer(
+  { name: 'shangan-ledger', version: '0.1.0' },
+  {
+    instructions: `上岸账本是"预算制"账本：先设月预算，支出对照预算，债务为一等公民。
+金额一律以分存储（字段带 _分 后缀）。适合"个人考公､考研等的争取上岸期间"做"生活预算管理"，不是复式记账工具。`
+  }
+)
+
+// ② 每个 tool 的 description 写业务语义，不只写参数
+//  可动用现金 = 现金余额 − 本月剩余预算 —— 这种口径必须写进 description
 
 /** GET /summary 的 MCP 版：总览数据来自 SQL 视图，金额单位为分。 */
 server.registerTool(
@@ -62,7 +72,8 @@ server.registerTool(
   {
     title: '总览',
     description:
-      '获取账本总览：资产合计、负债合计、净资产、可动用现金、本月预算、跑道月数。金额字段以 _分 结尾，单位为分。',
+      '查账本总览（预算制）：返回资产合计、负债合计、净资产、可动用现金、本月预算、跑道月数。' +
+      '可动用现金 = 现金余额 − 本月剩余预算。金额字段以 _分 结尾，单位为分。',
   },
   async () => {
     const 净 = db.prepare('SELECT * FROM v_净资产').get() as Record<string, number>
