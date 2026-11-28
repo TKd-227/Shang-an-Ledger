@@ -84,8 +84,8 @@ const httpServer = createServer(async (req, res) => {
   }
 })
 
-// 端口约定：MCP_PORT 优先，默认 3101（3100 已留给 dev 服务器）。
-const port = Number(process.env.MCP_PORT ?? 3101)
+// 端口约定：MCP_PORT 优先，默认 3001（3000 已留给 dev 服务器）。
+const port = Number(process.env.MCP_PORT ?? 3001)
 
 httpServer.listen(port, '127.0.0.1', () => {
   console.log(`[mcp-http] shangan-ledger MCP 已就绪：http://127.0.0.1:${port}/mcp`)
